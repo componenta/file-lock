@@ -25,6 +25,9 @@ jobs:
       - run: composer check
       - run: composer coverage:processes
         if: runner.os == 'Linux' && matrix.php == '8.4'
+      - name: Enforce 90% process line coverage
+        if: runner.os == 'Linux' && matrix.php == '8.4'
+        run: python3 tools/check-audit-floor.py coverage .coverage/merged.json
       - run: composer test:pest
         if: runner.os == 'Linux' && matrix.php == '8.5'
       - uses: actions/upload-artifact@v4
