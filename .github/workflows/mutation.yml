@@ -1,0 +1,26 @@
+name: Mutation audit
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring
+          tools: composer:v2
+          coverage: xdebug
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: .mutation/
+          include-hidden-files: true
