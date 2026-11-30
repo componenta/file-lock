@@ -22,7 +22,7 @@ final class NativeLockFault
     public static bool $noLockSupport = false;
     public static bool $failPid = false;
     public static bool $failClose = false;
-    public static bool $zeroIdentity = false;
+    public static int $zeroIdentityReads = 0;
     /** @var list<string> */
     public static array $attempts = [];
 }
@@ -84,8 +84,8 @@ function fstat($stream): array|false
         return false;
     }
     $stat = \fstat($stream);
-    if ($stat !== false && NativeLockFault::$zeroIdentity) {
-        NativeLockFault::$zeroIdentity = false;
+    if ($stat !== false && NativeLockFault::$zeroIdentityReads > 0) {
+        --NativeLockFault::$zeroIdentityReads;
         $stat['ino'] = 0;
     }
     return lockAuditIdentity($stat, stream_get_meta_data($stream)['uri']);

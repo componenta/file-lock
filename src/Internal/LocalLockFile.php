@@ -97,6 +97,13 @@ final class LocalLockFile
         try {
             try {
                 $opened = FileLockNative::inspect($stream);
+                if ($opened['ino'] === 0) {
+                    // A native stat fallback can temporarily omit identity (notably
+                    // on Windows). Reinspect the same handle exactly once; never
+                    // substitute metadata from a potentially different named file.
+                    self::assertRegular($opened);
+                    $opened = FileLockNative::inspect($stream);
+                }
             } catch (\InvalidArgumentException $error) {
                 throw new FileLockFailureException('Opened lock target is not a native regular file.', previous: $error);
             }

@@ -303,9 +303,18 @@ try {
                     $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
                     $guard->release();
                 }
-                $fault::$zeroIdentity = true;
+                // Native stat may transiently omit the file identity. A fresh
+                // observation of the same handle can recover, never a path fallback.
+                $fault::$zeroIdentityReads = 1;
+                $guard = FileLock::acquire($path, LockMode::Exclusive);
+                $check::same(0, $fault::$zeroIdentityReads);
+                $check::same(null, FileLock::tryAcquire($path, LockMode::Exclusive));
+                $guard->release();
+                $fault::$zeroIdentityReads = 2;
                 $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
-                $check::same(false, $fault::$zeroIdentity);
+                $check::same(0, $fault::$zeroIdentityReads);
+                $guard = FileLock::acquire($path, LockMode::Exclusive);
+                $guard->release();
                 $fault::$failOpen = $path;
                 $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
                 $check::same(null, $fault::$failOpen);
