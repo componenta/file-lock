@@ -22,4 +22,7 @@ jobs:
           coverage: none
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
-      - run: composer check
+      - run: php tests/run.php
+      - run: composer test
+        if: runner.os == 'Linux'
+      - run: composer analyse

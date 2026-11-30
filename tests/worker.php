@@ -63,6 +63,35 @@ try {
                 }
             }
             break;
+        case 'fork':
+            $guard = FileLock::acquire($argv[2], LockMode::Exclusive);
+            $pid = pcntl_fork();
+            if ($pid === -1) {
+                throw new RuntimeException('Cannot fork.');
+            }
+            if ($pid === 0) {
+                if ($guard->isHeld()) {
+                    exit(2);
+                }
+                try {
+                    $guard->release();
+                    exit(3);
+                } catch (LogicException) {
+                    unset($guard);
+                    exit(0);
+                }
+            }
+            try {
+                if (pcntl_waitpid($pid, $status) !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+                    throw new RuntimeException('Inherited guard was usable in child.');
+                }
+                if (FileLock::tryAcquire($argv[2], LockMode::Exclusive) !== null) {
+                    throw new RuntimeException('Child released the parent lock.');
+                }
+            } finally {
+                $guard->release();
+            }
+            break;
         case 'disabled':
             try {
                 FileLock::tryAcquire($argv[2], LockMode::Exclusive);

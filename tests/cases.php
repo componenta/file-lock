@@ -222,6 +222,48 @@ $cases = [
             FileLockSet::acquire([], LockMode::Shared)->release();
         });
     },
+    'multi-file waiting consumes one shared deadline' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $paths = [$dir . '/a', $dir . '/b'];
+            foreach ($paths as $path) {
+                file_put_contents($path, '');
+            }
+            usort($paths, static function (string $a, string $b): int {
+                $as = stat($a);
+                $bs = stat($b);
+                return strcmp($as['dev'] . ':' . $as['ino'], $bs['dev'] . ':' . $bs['ino']);
+            });
+            $first = FileLock::acquire($paths[0], LockMode::Exclusive);
+            $second = FileLock::acquire($paths[1], LockMode::Exclusive);
+            $clock = new ManualMonotonicClock();
+            $sleeper = new class($first, $clock) implements SleeperInterface {
+                public array $waits = [];
+                public function __construct(private FileLockGuard $first, private ManualMonotonicClock $clock) {}
+                public function sleepMicroseconds(int $microseconds): void
+                {
+                    $this->waits[] = $microseconds;
+                    if (count($this->waits) === 1) {
+                        $this->first->release();
+                    }
+                    $this->clock->advance($microseconds * 1000);
+                }
+            };
+            try {
+                Check::throws(FileLockTimeoutException::class, static fn () => FileLockSet::acquireUntil(
+                    array_reverse($paths), LockMode::Exclusive, Deadline::after(1_500_000, $clock), $sleeper,
+                ));
+                Check::same([1000, 500], $sleeper->waits);
+                Check::same(1_500_000, $clock->nowNanoseconds());
+                $free = FileLock::tryAcquire($paths[0], LockMode::Exclusive);
+                Check::same(true, $free instanceof FileLockGuard);
+                $free->release();
+                Check::same(null, FileLock::tryAcquire($paths[1], LockMode::Shared));
+            } finally {
+                $second->release();
+                $first->release();
+            }
+        });
+    },
     'multi-file acquisition cleans up if a later open fails' => static function (): void {
         Check::temp(static function (string $dir): void {
             $first = $dir . '/a';
@@ -319,6 +361,34 @@ $cases = [
 ];
 
 if (DIRECTORY_SEPARATOR === '/') {
+    $cases['wrapper-less sockets are invalid file streams without emitting warnings'] = static function (): void {
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        Check::same(true, is_array($pair));
+        try {
+            Check::throws(InvalidArgumentException::class, static fn () => ResourceFileLock::tryAcquire($pair[0], LockMode::Shared));
+        } finally {
+            fclose($pair[0]);
+            fclose($pair[1]);
+        }
+    };
+    $cases['POSIX path normalization preserves a directory ending in a backslash'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $nested = $dir . '/name\\';
+            mkdir($nested, 0700);
+            try {
+                $path = $nested . '/lock';
+                $guard = FileLock::acquire($path, LockMode::Exclusive);
+                $guard->release();
+                Check::same(true, is_file($path));
+                Check::same(false, is_file($dir . '/name/lock'));
+            } finally {
+                if (is_file($nested . '/lock')) {
+                    unlink($nested . '/lock');
+                }
+                rmdir($nested);
+            }
+        });
+    };
     $cases['POSIX linked and special lock-file targets are rejected'] = static function (): void {
         Check::temp(static function (string $dir): void {
             $data = $dir . '/data';
@@ -359,6 +429,23 @@ if (DIRECTORY_SEPARATOR === '/') {
             Check::same(true, $old instanceof FileLockGuard);
             $old->release();
             Check::same('replacement', file_get_contents($path));
+        });
+    };
+}
+
+if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
+    $cases['forked child cannot release inherited parent lock'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $child = new Child($dir, ['fork', $path]);
+            try {
+                $child->wait();
+                $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
+                Check::same(true, $guard instanceof FileLockGuard);
+                $guard->release();
+            } finally {
+                $child->kill();
+            }
         });
     };
 }

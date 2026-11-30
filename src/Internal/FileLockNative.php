@@ -42,8 +42,15 @@ final class FileLockNative
 
         $metadata = self::call(static fn (): array => stream_get_meta_data($stream), 'Cannot inspect file stream.');
         $stat = self::call(static fn () => fstat($stream), 'Cannot inspect file stream.');
-        if (($metadata['wrapper_type'] ?? null) !== 'plainfile'
-            || $stat === false || ($stat['mode'] & 0170000) !== 0100000) {
+        // Native sockets and other wrapper-less streams omit this key.
+        // @phpstan-ignore nullCoalesce.offset (PHPStan's metadata shape assumes wrapper_type always exists.)
+        if (($metadata['wrapper_type'] ?? null) !== 'plainfile') {
+            throw new \InvalidArgumentException('Expected a local regular file stream.');
+        }
+        if ($stat === false) {
+            throw new FileLockFailureException('Cannot inspect local file stream.');
+        }
+        if (($stat['mode'] & 0170000) !== 0100000) {
             throw new \InvalidArgumentException('Expected a local regular file stream.');
         }
         if (!self::call(static fn (): bool => stream_supports_lock($stream), 'Cannot inspect locking support.')) {
