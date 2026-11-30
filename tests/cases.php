@@ -953,7 +953,7 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
 
 // Isolate each case module's local variables and reject duplicate scenario names.
 $loadCases = static fn (string $file): array => require __DIR__ . '/Support/' . $file;
-foreach (['DeadlineCases.php', 'PathAliasCases.php', 'BoundaryCases.php'] as $module) {
+foreach (['DeadlineCases.php', 'PathAliasCases.php', 'BoundaryCases.php', 'ProcessCases.php'] as $module) {
     $additional = $loadCases($module);
     if (array_intersect_key($cases, $additional) !== []) {
         throw new LogicException('Duplicate contract scenarios in ' . $module);

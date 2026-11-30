@@ -78,6 +78,12 @@ final class FileLockGuard
             }
             return $guard;
         } catch (\Throwable $failure) {
+            // A forked acquisition must abandon only its local reference.
+            // Calling release() would report a second, spurious ownership error.
+            if (getmypid() !== $guard->process) {
+                $guard->forget();
+                throw $failure;
+            }
             FileLockCleanup::run([$guard->release(...)], $failure);
             throw $failure;
         }

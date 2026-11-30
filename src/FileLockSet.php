@@ -81,6 +81,7 @@ final class FileLockSet
             }
             $names[LocalLockFile::normalize($path)] = true;
         }
+        $process = $names === [] ? null : FileLockNative::processId();
         $files = [];
         $guards = [];
         $failure = null;
@@ -111,15 +112,19 @@ final class FileLockSet
                 foreach ($files as $file) {
                     $file->verify();
                 }
-                return new self($guards, $guards === [] ? null : FileLockNative::processId());
+                return new self($guards, $process);
             }
         } catch (\Throwable $error) {
             $failure = $error;
         }
 
         $steps = [];
-        foreach (array_reverse($guards) as $guard) {
-            $steps[] = $guard->release(...);
+        // In a forked child, close its inherited descriptors without explicitly
+        // unlocking guards owned by the parent process.
+        if ($guards !== [] && getmypid() === $process) {
+            foreach (array_reverse($guards) as $guard) {
+                $steps[] = $guard->release(...);
+            }
         }
         foreach (array_reverse($files) as $file) {
             $steps[] = $file->close(...);

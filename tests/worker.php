@@ -15,6 +15,12 @@ use Componenta\Stdlib\LockMode;
 
 try {
     switch ($argv[1] ?? '') {
+        case 'fork-clock':
+        case 'fork-sleeper':
+        case 'fork-set-clock':
+        case 'exec-locked':
+            require __DIR__ . '/Support/ProcessWorker.php';
+            break;
         case 'audit-cleanup-chain':
         case 'audit-set-identities':
         case 'audit-set-rollback':
