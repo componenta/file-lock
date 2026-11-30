@@ -15,6 +15,11 @@ use Componenta\Stdlib\LockMode;
 
 try {
     switch ($argv[1] ?? '') {
+        case 'redirect-directory':
+            if (!unlink($argv[2]) || !symlink($argv[3], $argv[2])) {
+                throw new RuntimeException('Cannot replace directory alias.');
+            }
+            break;
         case 'hold':
             $guard = FileLock::acquireUntil($argv[2], LockMode::Exclusive, Deadline::after(3_000_000_000));
             if (file_put_contents($argv[3], 'ready') !== 5) {

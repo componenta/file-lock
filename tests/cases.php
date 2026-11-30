@@ -951,4 +951,4 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
     };
 }
 
-return $cases;
+return $cases + require __DIR__ . '/Support/PathAliasCases.php';

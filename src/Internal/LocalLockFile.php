@@ -33,12 +33,45 @@ final class LocalLockFile
             WindowsLockName::validate($name);
         }
 
-        $directory = FileLockNative::call(static fn () => realpath(dirname($path)), 'Cannot resolve lock directory.');
-        if ($directory === false || !FileLockNative::call(static fn (): bool => is_dir($directory), 'Cannot inspect lock directory.')) {
-            throw new FileLockFailureException('Lock directory must already exist.');
-        }
+        $directory = self::resolveDirectory(dirname($path));
 
         return rtrim($directory, DIRECTORY_SEPARATOR === '\\' ? '/\\' : '/') . DIRECTORY_SEPARATOR . $name;
+    }
+
+    /** Resolve a directory without trusting stale PHP realpath cache entries. */
+    private static function resolveDirectory(string $path): string
+    {
+        return FileLockNative::call(static function () use ($path): string {
+            clearstatcache();
+            $requested = stat($path);
+            if ($requested === false || ($requested['mode'] & 0170000) !== 0040000) {
+                throw new FileLockFailureException('Lock directory must already exist.');
+            }
+
+            $resolved = realpath($path);
+            if ($resolved === $path) {
+                return $resolved;
+            }
+            // stat() on the requested spelling follows the current directory
+            // entry. realpath() may still cache an old intermediate symlink.
+            // Only flush the full realpath cache if the identities disagree.
+            for ($attempt = 0; $attempt < 2; ++$attempt) {
+                if ($resolved !== false) {
+                    clearstatcache();
+                    $named = stat($resolved);
+                    if ($named !== false && ($named['mode'] & 0170000) === 0040000
+                        && $requested['ino'] !== 0 && $named['dev'] === $requested['dev']
+                        && $named['ino'] === $requested['ino']) {
+                        return $resolved;
+                    }
+                }
+                if ($attempt === 0) {
+                    clearstatcache(true);
+                    $resolved = realpath($path);
+                }
+            }
+            throw new FileLockFailureException('Cannot verify lock directory identity.');
+        }, 'Cannot resolve lock directory.', quiet: true);
     }
 
     /** Path must have been normalized by normalize(). */
