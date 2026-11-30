@@ -9,6 +9,9 @@ use Componenta\Clock\SleeperInterface;
 use Componenta\FileLock\Tests\Check;
 use Componenta\FileLock\Tests\Child;
 use Componenta\Stdlib\Exception\FileLockFailureException;
+use Componenta\Stdlib\Exception\FileLockCleanupException;
+use Componenta\Stdlib\Internal\FileLockCleanup;
+use Componenta\Stdlib\Internal\LocalLockFile;
 use Componenta\Stdlib\Exception\FileLockTimeoutException;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
@@ -51,6 +54,51 @@ $cases = [
             }
             Check::same('abcdef', file_get_contents($path));
         });
+    },
+    'rejected owned descriptor reentry cannot close the existing guard' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $file = LocalLockFile::open(LocalLockFile::normalize($path));
+            $guard = FileLockGuard::obtain($file->stream(), LockMode::Exclusive, true, file: $file);
+            Check::same(true, $guard instanceof FileLockGuard);
+            try {
+                Check::throws(LogicException::class, static fn () => FileLockGuard::obtain(
+                    $file->stream(), LockMode::Shared, false, file: $file,
+                ));
+                Check::same(true, $guard->isHeld());
+                Check::same(null, FileLock::tryAcquire($path, LockMode::Exclusive));
+            } finally {
+                $guard->release();
+            }
+            $next = FileLock::tryAcquire($path, LockMode::Exclusive);
+            Check::same(true, $next instanceof FileLockGuard);
+            $next->release();
+        });
+    },
+    'cleanup attempts all steps and preserves every earlier failure' => static function (): void {
+        $failure = new RuntimeException('original operation');
+        $first = new RuntimeException('first cleanup');
+        $second = new Error('second cleanup');
+        $events = [];
+        $caught = Check::throws(FileLockCleanupException::class, static function () use ($failure, $first, $second, &$events): void {
+            FileLockCleanup::run([
+                static function () use ($first, &$events): void { $events[] = 1; throw $first; },
+                static function () use (&$events): void { $events[] = 2; },
+                static function () use ($second, &$events): void { $events[] = 3; throw $second; },
+                static function () use (&$events): void { $events[] = 4; },
+            ], $failure);
+        });
+        Check::same([1, 2, 3, 4], $events);
+        Check::same($second, $caught->cleanupFailure);
+        Check::same($caught->failure, $caught->getPrevious());
+        Check::same(true, $caught->failure instanceof FileLockCleanupException);
+        Check::same($failure, $caught->failure->failure);
+        Check::same($first, $caught->failure->cleanupFailure);
+        Check::same($failure, Check::throws(RuntimeException::class, static fn () => FileLockCleanup::run([], $failure)));
+        Check::same($first, Check::throws(RuntimeException::class, static fn () => FileLockCleanup::run([
+            static fn () => throw $first,
+        ])));
+        FileLockCleanup::run([]);
     },
     'shared guards coexist and block an exclusive contender' => static function (): void {
         Check::temp(static function (string $dir): void {

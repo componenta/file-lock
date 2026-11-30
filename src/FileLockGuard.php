@@ -60,10 +60,12 @@ final class FileLockGuard
             }
             $stream = $owned;
         }
-        $guard = new self($stream, $file);
-        if ((self::$owners[$guard->id] ?? null)?->get() !== null) {
+        // Reject reentry before constructing a new guard that could close an
+        // owned descriptor belonging to the existing guard on destruction.
+        if ((self::$owners[get_resource_id($stream)] ?? null)?->get() !== null) {
             throw new \LogicException('The stream already has a Componenta lock owner.');
         }
+        $guard = new self($stream, $file);
         self::$owners[$guard->id] = \WeakReference::create($guard);
         try {
             if ($deadline === null) {
