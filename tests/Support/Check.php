@@ -39,17 +39,38 @@ final class Check
         if (!mkdir($path, 0700)) {
             throw new \RuntimeException('Cannot create a test directory.');
         }
+        $failure = null;
         try {
             $operation($path);
-        } finally {
-            foreach (new \FilesystemIterator($path) as $entry) {
-                if ($entry->isDir() && !$entry->isLink()) {
-                    rmdir($entry->getPathname());
-                } else {
-                    unlink($entry->getPathname());
-                }
+        } catch (\Throwable $error) {
+            $failure = $error;
+        }
+        try {
+            self::removeTree($path);
+        } catch (\Throwable $cleanup) {
+            if ($failure !== null) {
+                throw new \RuntimeException('Test directory cleanup failed: ' . $cleanup, previous: $failure);
             }
-            rmdir($path);
+            throw $cleanup;
+        }
+        if ($failure !== null) {
+            throw $failure;
+        }
+    }
+
+    private static function removeTree(string $path): void
+    {
+        foreach (new \FilesystemIterator($path) as $entry) {
+            $name = $entry->getPathname();
+            // Never descend through directory symlinks in a test fixture.
+            if (!$entry->isLink() && $entry->isDir()) {
+                self::removeTree($name);
+            } elseif (!unlink($name)) {
+                throw new \RuntimeException('Cannot remove test entry: ' . $name);
+            }
+        }
+        if (!rmdir($path)) {
+            throw new \RuntimeException('Cannot remove test directory: ' . $path);
         }
     }
 }

@@ -24,6 +24,29 @@ require_once __DIR__ . '/Support/Child.php';
 require_once __DIR__ . '/Support/RejectableWrapper.php';
 
 $cases = [
+    'test fixture cleanup preserves the original assertion and removes nested files' => static function (): void {
+        Check::temp(static function (string $outside): void {
+            $target = $outside . '/keep';
+            file_put_contents($target, 'untouched');
+            $original = new RuntimeException('contract assertion failure');
+            $fixture = null;
+            $caught = Check::throws(RuntimeException::class, static function () use ($outside, $original, &$fixture): void {
+                Check::temp(static function (string $path) use ($outside, $original, &$fixture): void {
+                    $fixture = $path;
+                    mkdir($path . '/nested', 0700);
+                    file_put_contents($path . '/nested/file', 'temporary');
+                    if (DIRECTORY_SEPARATOR === '/') {
+                        symlink($outside, $path . '/alias');
+                    }
+                    throw $original;
+                });
+            });
+            Check::same($original, $caught);
+            clearstatcache(true, $fixture);
+            Check::same(false, file_exists($fixture));
+            Check::same('untouched', file_get_contents($target));
+        });
+    },
     'borrowed stream retains contents, cursor and ownership' => static function (): void {
         Check::temp(static function (string $dir): void {
             $path = $dir . '/data';
