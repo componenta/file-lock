@@ -9,6 +9,8 @@ use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
 use Componenta\Stdlib\Internal\NativeLockFault;
+use Componenta\Stdlib\Internal\LocalLockFile;
+use Componenta\Stdlib\ResourceFileLock;
 use Componenta\Stdlib\LockMode;
 
 require_once __DIR__ . '/Check.php';
@@ -33,6 +35,106 @@ $available = static function (string $path): void {
 };
 
 switch ($argv[1]) {
+    case 'audit-directory-metadata':
+        $directory = realpath($dir);
+        $alternate = $directory . DIRECTORY_SEPARATOR . '.';
+        $path = $alternate . DIRECTORY_SEPARATOR . 'lock';
+        $normal = stat($directory);
+        $fixtures = [
+            // Even when realpath returns the same spelling, a directory must exist.
+            [[$directory => false], $directory . DIRECTORY_SEPARATOR . 'lock'],
+            [[$directory => array_replace($normal, ['mode' => 0100600])], $directory . DIRECTORY_SEPARATOR . 'lock'],
+            // Different observations must agree on type, device and usable inode.
+            [[$alternate => $normal, $directory => array_replace($normal, ['mode' => 0100600])], $path],
+            [[$alternate => $normal, $directory => array_replace($normal, ['dev' => $normal['dev'] + 1])], $path],
+            [[$alternate => array_replace($normal, ['ino' => 0]), $directory => array_replace($normal, ['ino' => 0])], $path],
+        ];
+        foreach ($fixtures as [$observations, $candidate]) {
+            NativeLockFault::$directoryStats = $observations;
+            try {
+                Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($candidate, LockMode::Exclusive));
+                Check::same(false, file_exists($directory . DIRECTORY_SEPARATOR . 'lock'));
+            } finally {
+                NativeLockFault::$directoryStats = [];
+            }
+        }
+        $available($path);
+        Check::same(true, is_file($directory . DIRECTORY_SEPARATOR . 'lock'));
+        unlink($directory . DIRECTORY_SEPARATOR . 'lock');
+        break;
+
+    case 'audit-file-metadata':
+        $path = $make('lock');
+        $alias = $path . '.alias';
+        // Observe an invalid link count even if another process removes the
+        // extra link before the subsequent verification of the directory entry.
+        foreach ([0, 1] as $missingInode) {
+            NativeLockFault::$zeroIdentityReads = $missingInode;
+            NativeLockFault::$afterOpen = static function () use ($path, $alias): void {
+                Check::same(true, link($path, $alias));
+            };
+            NativeLockFault::$afterFstat = static function () use ($alias): void {
+                Check::same(true, unlink($alias));
+            };
+            Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+            Check::same(false, is_file($alias));
+            $available($path);
+        }
+        // An existing but unidentifiable file disappears before the retry.
+        // Do not mistake this for an initially absent path and recreate it.
+        NativeLockFault::$zeroNamedIdentityReads = 1;
+        NativeLockFault::$afterLstat = static function () use ($path): void {
+            Check::same(true, unlink($path));
+        };
+        Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+        Check::same(false, is_file($path));
+        $make('lock');
+        $available($path);
+        break;
+
+    case 'audit-owned-boundary':
+        $path = $make('lock');
+        $other = $make('other');
+        $owner = FileLock::acquire($path, LockMode::Exclusive);
+        try {
+            NativeLockFault::$failClose = true;
+            Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+            Check::same(false, NativeLockFault::$failClose);
+            Check::same(null, FileLock::tryAcquire($path, LockMode::Shared));
+        } finally {
+            $owner->release();
+        }
+        $file = LocalLockFile::open(LocalLockFile::normalize($path));
+        $stream = fopen($other, 'c+b');
+        try {
+            Check::throws(LogicException::class, static fn () => FileLockGuard::obtain($stream, LockMode::Exclusive, false, file: $file));
+            Check::same(true, is_resource($stream));
+            $available($other);
+            $file->close();
+            Check::throws(FileLockFailureException::class, $file->verify(...));
+            Check::throws(FileLockFailureException::class, $file->stream(...));
+        } finally {
+            $file->close();
+            fclose($stream);
+        }
+        $available($path);
+        // proc_open returns a resource but not a stream. Reject it as invalid
+        // input without treating it as a native stream infrastructure failure.
+        $process = proc_open([PHP_BINARY, '-r', 'exit(0);'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (!is_resource($process)) {
+            throw new RuntimeException('Cannot initialize a non-stream resource.');
+        }
+        try {
+            Check::throws(InvalidArgumentException::class, static fn () => ResourceFileLock::tryAcquire($process, LockMode::Shared));
+            Check::same(true, is_resource($process));
+        } finally {
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            Check::same(0, proc_close($process));
+        }
+        break;
+
     case 'audit-named-identity':
         $path = $make('lock');
         NativeLockFault::$zeroNamedIdentityReads = 1;

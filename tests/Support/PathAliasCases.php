@@ -56,6 +56,49 @@ return [
             }
         });
     },
+    'stale stat and realpath caches cannot select the previous directory target' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $old = $dir . '/old';
+            $new = $dir . '/new';
+            $alias = $dir . '/alias';
+            mkdir($old, 0700);
+            mkdir($new, 0700);
+            symlink($old, $alias);
+            $path = $alias . '/lock';
+            $owner = null;
+            try {
+                $initial = FileLock::acquire($path, LockMode::Exclusive);
+                $initial->release();
+                $owner = FileLock::acquire($new . '/lock', LockMode::Exclusive);
+                // Prime the stat cache as well, then alter the link in a child
+                // without further parent filesystem calls before acquisition.
+                Check::same(true, stat($alias) !== false);
+                $process = proc_open([PHP_BINARY, '-r', 'exit(unlink($argv[1]) && symlink($argv[2], $argv[1]) ? 0 : 1);', $alias, $new],
+                    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+                if (!is_resource($process)) {
+                    throw new RuntimeException('Cannot replace directory alias.');
+                }
+                foreach ($pipes as $pipe) {
+                    fclose($pipe);
+                }
+                Check::same(0, proc_close($process));
+                $contender = FileLock::tryAcquire($path, LockMode::Exclusive);
+                try {
+                    Check::same(null, $contender);
+                } finally {
+                    $contender?->release();
+                }
+            } finally {
+                $owner?->release();
+                clearstatcache(true);
+                foreach ([$old, $new] as $target) {
+                    if (is_file($target . '/lock')) {
+                        unlink($target . '/lock');
+                    }
+                }
+            }
+        });
+    },
     'directory alias changes made by another process do not reuse stale lock paths' => static function (): void {
         Check::temp(static function (string $dir): void {
             $old = $dir . '/old';

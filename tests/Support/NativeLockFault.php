@@ -9,6 +9,11 @@ final class NativeLockFault
 {
     public static bool $failUnlock = false;
     public static ?\Closure $afterAttempt = null;
+    public static ?\Closure $afterFstat = null;
+    public static ?\Closure $afterLstat = null;
+    public static ?\Closure $afterOpen = null;
+    /** @var array<string, array<array-key, int>|false> */
+    public static array $directoryStats = [];
     /** @var array<string, array{int, int}> */
     public static array $identities = [];
     public static bool $failAcquire = false;
@@ -75,7 +80,13 @@ function fopen(string $filename, string $mode)
             throw new \RuntimeException('Cannot replace the test lock file.');
         }
     }
-    return \fopen($filename, $mode);
+    $stream = \fopen($filename, $mode);
+    if (NativeLockFault::$afterOpen !== null) {
+        $callback = NativeLockFault::$afterOpen;
+        NativeLockFault::$afterOpen = null;
+        $callback($filename);
+    }
+    return $stream;
 }
 
 /** Faults simulate native return contracts, not alternative lock implementations. */
@@ -90,6 +101,11 @@ function fstat($stream): array|false
         --NativeLockFault::$zeroIdentityReads;
         $stat['ino'] = 0;
     }
+    if (NativeLockFault::$afterFstat !== null) {
+        $callback = NativeLockFault::$afterFstat;
+        NativeLockFault::$afterFstat = null;
+        $callback();
+    }
     return lockAuditIdentity($stat, stream_get_meta_data($stream)['uri']);
 }
 
@@ -99,6 +115,11 @@ function lstat(string $path): array|false
     if ($stat !== false && NativeLockFault::$zeroNamedIdentityReads > 0) {
         --NativeLockFault::$zeroNamedIdentityReads;
         $stat['ino'] = 0;
+    }
+    if (NativeLockFault::$afterLstat !== null) {
+        $callback = NativeLockFault::$afterLstat;
+        NativeLockFault::$afterLstat = null;
+        $callback();
     }
     return lockAuditIdentity($stat, $path);
 }
@@ -149,4 +170,12 @@ function fclose($stream): bool
         return false;
     }
     return $closed;
+}
+
+/** Faults model a directory changing between two native metadata observations. */
+function stat(string $path): array|false
+{
+    return array_key_exists($path, NativeLockFault::$directoryStats)
+        ? NativeLockFault::$directoryStats[$path]
+        : \stat($path);
 }

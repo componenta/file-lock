@@ -21,6 +21,9 @@ try {
         case 'exec-locked':
             require __DIR__ . '/Support/ProcessWorker.php';
             break;
+        case 'audit-directory-metadata':
+        case 'audit-file-metadata':
+        case 'audit-owned-boundary':
         case 'audit-named-identity':
         case 'audit-hardlink-race':
         case 'audit-cleanup-chain':
