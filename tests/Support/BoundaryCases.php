@@ -7,7 +7,7 @@ use Componenta\FileLock\Tests\Child;
 
 $cases = [];
 foreach ([
-    'audit-directory-metadata' => ['directory resolution rejects inconsistent identity before opening a file', []],
+    'audit-directory-metadata' => ['directory resolution rejects inconsistent identity before opening a file', ['lock' => null]],
     'audit-file-metadata' => ['observed link count and disappearing named identity cannot be ignored', ['lock' => 'keep']],
     'audit-owned-boundary' => ['owned descriptor boundaries reject mismatches and report busy cleanup failure', ['lock' => 'keep', 'other' => 'keep']],
     'audit-named-identity' => ['named file identity can recover only from a new valid stat', ['lock' => 'keep']],
@@ -26,7 +26,12 @@ foreach ([
             try {
                 $child->wait();
                 foreach ($expected as $name => $contents) {
-                    Check::same($contents, file_get_contents($dir . '/' . $name));
+                    $path = $dir . '/' . $name;
+                    if ($contents === null) {
+                        Check::same(false, file_exists($path));
+                    } else {
+                        Check::same($contents, file_get_contents($path));
+                    }
                 }
             } finally {
                 $child->kill();
