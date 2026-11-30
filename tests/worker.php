@@ -15,6 +15,12 @@ use Componenta\Stdlib\LockMode;
 
 try {
     switch ($argv[1] ?? '') {
+        case 'audit-cleanup-chain':
+        case 'audit-set-identities':
+        case 'audit-set-rollback':
+        case 'audit-path-race':
+            require __DIR__ . '/Support/BoundaryWorker.php';
+            break;
         case 'redirect-directory':
             if (!unlink($argv[2]) || !symlink($argv[3], $argv[2])) {
                 throw new RuntimeException('Cannot replace directory alias.');

@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\FileLock\Tests\Check;
+use Componenta\Stdlib\Exception\FileLockCleanupException;
+use Componenta\Stdlib\Exception\FileLockFailureException;
+use Componenta\Stdlib\FileLock;
+use Componenta\Stdlib\FileLockGuard;
+use Componenta\Stdlib\FileLockSet;
+use Componenta\Stdlib\Internal\NativeLockFault;
+use Componenta\Stdlib\LockMode;
+
+require_once __DIR__ . '/Check.php';
+require __DIR__ . '/NativeLockFault.php';
+
+$dir = $argv[2];
+$make = static function (string $name) use ($dir): string {
+    $path = $dir . DIRECTORY_SEPARATOR . $name;
+    if (file_put_contents($path, 'keep') !== 4) {
+        throw new RuntimeException('Cannot initialize lock fixture.');
+    }
+    $resolved = realpath($path);
+    if ($resolved === false) {
+        throw new RuntimeException('Cannot resolve lock fixture.');
+    }
+    return $resolved;
+};
+$available = static function (string $path): void {
+    $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
+    Check::same(true, $guard instanceof FileLockGuard);
+    $guard->release();
+};
+
+switch ($argv[1]) {
+    case 'audit-cleanup-chain':
+        $path = $make('lock');
+        foreach (['failStat', 'failPid'] as $fault) {
+            NativeLockFault::$$fault = true;
+            NativeLockFault::$failClose = true;
+            $failure = Check::throws(FileLockCleanupException::class, static fn () => FileLock::acquire($path, LockMode::Exclusive));
+            Check::same(true, $failure->failure instanceof FileLockFailureException);
+            Check::same(true, $failure->cleanupFailure instanceof FileLockFailureException);
+            Check::same($failure->failure, $failure->getPrevious());
+            $available($path);
+        }
+        Check::same('keep', file_get_contents($path));
+        break;
+
+    case 'audit-set-identities':
+        $paths = [$make('first'), $make('second')];
+        // Use complete native stat arrays with controlled device/inode fields.
+        // These are legitimate distinct identities, not implementation-derived expected values.
+        foreach ([[[1, 23], [12, 3]], [[1, 42], [2, 42]]] as $pair) {
+            NativeLockFault::$identities = array_combine($paths, $pair);
+            $set = FileLockSet::tryAcquire($paths, LockMode::Exclusive);
+            Check::same(true, $set instanceof FileLockSet);
+            try {
+                foreach ($paths as $path) {
+                    Check::same(null, FileLock::tryAcquire($path, LockMode::Shared));
+                }
+            } finally {
+                $set->release();
+            }
+        }
+        NativeLockFault::$identities = array_fill_keys($paths, [1, 42]);
+        Check::throws(InvalidArgumentException::class, static fn () => FileLockSet::tryAcquire($paths, LockMode::Exclusive));
+        NativeLockFault::$identities = [];
+        foreach ($paths as $path) {
+            $available($path);
+            Check::same('keep', file_get_contents($path));
+        }
+        break;
+
+    case 'audit-set-rollback':
+        $paths = [$make('a'), $make('b'), $make('c'), $make('d')];
+        usort($paths, static function (string $a, string $b): int {
+            $as = stat($a);
+            $bs = stat($b);
+            return strcmp($as['dev'] . ':' . $as['ino'], $bs['dev'] . ':' . $bs['ino']);
+        });
+        $owner = FileLock::acquire($paths[2], LockMode::Exclusive);
+        try {
+            NativeLockFault::$operations = [];
+            NativeLockFault::$record = true;
+            Check::same(null, FileLockSet::tryAcquire(array_reverse($paths), LockMode::Exclusive));
+            NativeLockFault::$record = false;
+            Check::same(array_map('basename', [$paths[0], $paths[1], $paths[2], $paths[1], $paths[0]]), array_map('basename', array_column(NativeLockFault::$operations, 0)));
+            Check::same([LOCK_EX | LOCK_NB, LOCK_EX | LOCK_NB, LOCK_EX | LOCK_NB, LOCK_UN, LOCK_UN], array_column(NativeLockFault::$operations, 1));
+            foreach ([$paths[0], $paths[1], $paths[3]] as $path) {
+                $available($path);
+            }
+            NativeLockFault::$failUnlock = true;
+            Check::throws(FileLockFailureException::class, static fn () => FileLockSet::tryAcquire($paths, LockMode::Exclusive));
+            foreach ([$paths[0], $paths[1], $paths[3]] as $path) {
+                $available($path);
+            }
+            Check::same(null, FileLock::tryAcquire($paths[2], LockMode::Shared));
+        } finally {
+            NativeLockFault::$record = false;
+            $owner->release();
+        }
+        $available($paths[2]);
+        break;
+
+    case 'audit-path-race':
+        foreach ([false, true] as $busy) {
+            $path = $make($busy ? 'busy' : 'free');
+            $owner = $busy ? FileLock::acquire($path, LockMode::Exclusive) : null;
+            NativeLockFault::$afterAttempt = static function () use ($path): void {
+                // A separate process changes the entry, leaving the PHP stat cache intact.
+                $process = proc_open([PHP_BINARY, '-r', 'exit(rename($argv[1], $argv[1].".old") && file_put_contents($argv[1], "new") === 3 ? 0 : 1);', $path],
+                    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+                if (!is_resource($process)) {
+                    throw new RuntimeException('Cannot launch path replacement.');
+                }
+                foreach ($pipes as $pipe) {
+                    fclose($pipe);
+                }
+                if (proc_close($process) !== 0) {
+                    throw new RuntimeException('Cannot replace lock path.');
+                }
+            };
+            try {
+                Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+                Check::same('new', file_get_contents($path));
+                Check::same('keep', file_get_contents($path . '.old'));
+                $available($path);
+                if ($busy) {
+                    Check::same(null, FileLock::tryAcquire($path . '.old', LockMode::Shared));
+                } else {
+                    $available($path . '.old');
+                }
+            } finally {
+                $owner?->release();
+            }
+        }
+        break;
+
+    default:
+        throw new RuntimeException('Unknown boundary audit case.');
+}

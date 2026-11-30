@@ -8,6 +8,9 @@ namespace Componenta\Stdlib\Internal;
 final class NativeLockFault
 {
     public static bool $failUnlock = false;
+    public static ?\Closure $afterAttempt = null;
+    /** @var array<string, array{int, int}> */
+    public static array $identities = [];
     public static bool $failAcquire = false;
     public static ?string $replaceOnOpen = null;
     public static bool $record = false;
@@ -44,7 +47,13 @@ function flock($stream, int $operation, ?int &$wouldBlock = null): bool
         NativeLockFault::$failUnlock = false;
         return false;
     }
-    return \flock($stream, $operation, $wouldBlock);
+    $acquired = \flock($stream, $operation, $wouldBlock);
+    if ($operation !== LOCK_UN && NativeLockFault::$afterAttempt !== null) {
+        $after = NativeLockFault::$afterAttempt;
+        NativeLockFault::$afterAttempt = null;
+        $after();
+    }
+    return $acquired;
 }
 
 /** Fault boundary: change the real directory entry immediately before native open. */
@@ -78,6 +87,26 @@ function fstat($stream): array|false
     if ($stat !== false && NativeLockFault::$zeroIdentity) {
         NativeLockFault::$zeroIdentity = false;
         $stat['ino'] = 0;
+    }
+    return lockAuditIdentity($stat, stream_get_meta_data($stream)['uri']);
+}
+
+function lstat(string $path): array|false
+{
+    return lockAuditIdentity(\lstat($path), $path);
+}
+
+function lockAuditIdentity(array|false $stat, string $path): array|false
+{
+    if ($stat !== false && NativeLockFault::$identities !== []) {
+        $key = str_replace('\\', '/', $path);
+        foreach (NativeLockFault::$identities as $name => [$device, $inode]) {
+            if ($key === str_replace('\\', '/', $name)) {
+                $stat['dev'] = $device;
+                $stat['ino'] = $inode;
+                break;
+            }
+        }
     }
     return $stat;
 }

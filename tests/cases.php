@@ -951,4 +951,9 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
     };
 }
 
-return $cases + require __DIR__ . '/Support/PathAliasCases.php';
+// Fast, deterministic native-boundary checks precede integration scenarios.
+$preflight = array_intersect_key($cases, array_flip([
+    'cleanup attempts all steps and preserves every earlier failure',
+    'all acquisition facades preserve the native waiting policy',
+]));
+return $preflight + $cases + (require __DIR__ . '/Support/PathAliasCases.php') + (require __DIR__ . '/Support/BoundaryCases.php');

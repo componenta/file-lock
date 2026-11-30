@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\FileLock\Tests\Check;
+use Componenta\FileLock\Tests\Child;
+
+$cases = [];
+foreach ([
+    'audit-cleanup-chain' => ['acquisition and cleanup errors retain both causes', ['lock' => 'keep']],
+    'audit-set-identities' => ['lock-set identity distinguishes device and inode pairs', ['first' => 'keep', 'second' => 'keep']],
+    'audit-set-rollback' => ['busy lock set stops and unwinds acquired members in reverse order', ['a' => 'keep', 'b' => 'keep', 'c' => 'keep', 'd' => 'keep']],
+    'audit-path-race' => ['path replacement during successful and busy native attempts is rejected', ['free' => 'new', 'free.old' => 'keep', 'busy' => 'new', 'busy.old' => 'keep']],
+] as $command => [$name, $expected]) {
+    if ($command === 'audit-path-race' && DIRECTORY_SEPARATOR !== '/') {
+        continue;
+    }
+    $cases[$name] = static function () use ($command, $expected): void {
+        Check::temp(static function (string $dir) use ($command, $expected): void {
+            $child = new Child($dir, [$command, $dir]);
+            try {
+                $child->wait();
+                foreach ($expected as $name => $contents) {
+                    Check::same($contents, file_get_contents($dir . '/' . $name));
+                }
+            } finally {
+                $child->kill();
+            }
+        });
+    };
+}
+return $cases;
