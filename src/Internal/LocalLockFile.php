@@ -13,7 +13,7 @@ final class LocalLockFile
     private $stream;
 
     /** @param resource $stream */
-    private function __construct(public readonly string $path, $stream)
+    private function __construct(public readonly string $path, public readonly string $identity, $stream)
     {
         $this->stream = $stream;
     }
@@ -46,6 +46,9 @@ final class LocalLockFile
     /** Path must have been normalized by normalize(). */
     public static function open(string $path): self
     {
+        if (!function_exists('fclose')) {
+            throw new FileLockFailureException('Lock-file cleanup is unavailable.');
+        }
         $before = self::namedStat($path);
         if ($before !== false) {
             self::assertRegular($before);
@@ -60,15 +63,24 @@ final class LocalLockFile
         if ($stream === false) {
             throw new FileLockFailureException('Unable to open lock file.');
         }
-        $file = new self($path, $stream);
         try {
-            $identity = $file->verify();
+            try {
+                $opened = FileLockNative::inspect($stream);
+            } catch (\InvalidArgumentException $error) {
+                throw new FileLockFailureException('Opened lock target is not a native regular file.', previous: $error);
+            }
+            self::assertRegular($opened);
+            $identity = self::identityOf($opened);
             if ($before !== false && self::identityOf($before) !== $identity) {
                 throw new FileLockFailureException('Lock file changed during open.');
             }
+            $file = new self($path, $identity, $stream);
+            $file->verify();
             return $file;
         } catch (\Throwable $failure) {
-            FileLockCleanup::run([$file->close(...)], $failure);
+            FileLockCleanup::run([
+                isset($file) ? $file->close(...) : static fn () => FileLockNative::close($stream),
+            ], $failure);
             throw $failure;
         }
     }
@@ -82,22 +94,20 @@ final class LocalLockFile
         return $this->stream;
     }
 
-    /** Verify that the open descriptor and the current directory entry agree. */
-    public function verify(): string
+    /** Verify the current name against the still-open, initially inspected descriptor. */
+    public function verify(): void
     {
-        $stream = $this->stream();
-        $opened = FileLockNative::call(static fn () => fstat($stream), 'Cannot inspect opened lock file.');
+        // A live native regular-file descriptor cannot change its device or inode.
+        // Inspect the current name, including its type and link count, each time.
+        $this->stream();
         $named = self::namedStat($this->path);
-        if ($opened === false || $named === false) {
+        if ($named === false) {
             throw new FileLockFailureException('Unable to verify lock file identity.');
         }
-        self::assertRegular($opened);
         self::assertRegular($named);
-        $identity = self::identityOf($opened);
-        if ($identity !== self::identityOf($named)) {
+        if ($this->identity !== self::identityOf($named)) {
             throw new FileLockFailureException('Lock file changed during acquisition.');
         }
-        return $identity;
     }
 
     public function close(): void

@@ -51,22 +51,34 @@ final class FileLockGuard
         ?SleeperInterface $sleeper = null,
         ?LocalLockFile $file = null,
     ): ?self {
-        FileLockNative::validate($stream);
+        if ($file === null) {
+            FileLockNative::inspect($stream);
+        } else {
+            $owned = $file->stream();
+            if ($stream !== $owned) {
+                throw new \LogicException('The stream does not belong to the lock file.');
+            }
+            $stream = $owned;
+        }
         $guard = new self($stream, $file);
         if ((self::$owners[$guard->id] ?? null)?->get() !== null) {
             throw new \LogicException('The stream already has a Componenta lock owner.');
         }
         self::$owners[$guard->id] = \WeakReference::create($guard);
         try {
-            $acquired = $deadline === null
-                ? FileLockNative::lock($stream, $mode, $blocking)
-                : $guard->wait($stream, $mode, $deadline, $sleeper ?? new NativeSleeper());
+            if ($deadline === null) {
+                $file?->verify();
+                $acquired = FileLockNative::lock($stream, $mode, $blocking);
+            } else {
+                $acquired = $guard->wait($stream, $mode, $deadline, $sleeper ?? new NativeSleeper());
+            }
+            // Mark ownership before any verification that might throw.
+            $guard->held = $acquired;
+            $file?->verify();
             if (!$acquired) {
                 $guard->release();
                 return null;
             }
-            $guard->held = true;
-            $file?->verify();
             return $guard;
         } catch (\Throwable $failure) {
             FileLockCleanup::run([$guard->release(...)], $failure);
@@ -140,6 +152,7 @@ final class FileLockGuard
             if (getmypid() !== $this->process) {
                 throw new \LogicException('A lock acquisition cannot continue in a different process.');
             }
+            $this->file?->verify();
             try {
                 $remaining = $deadline->remainingNanoseconds();
             } catch (\RuntimeException $error) {
@@ -157,6 +170,7 @@ final class FileLockGuard
             try {
                 $remaining = $deadline->remainingNanoseconds();
                 if ($remaining <= 0) {
+                    $this->file?->verify();
                     throw new FileLockTimeoutException('Timed out waiting for a file lock.');
                 }
                 $sleeper->sleepMicroseconds((int) max(1, min(1000, ceil($remaining / 1000))));

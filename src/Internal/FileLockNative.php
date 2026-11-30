@@ -42,31 +42,35 @@ final class FileLockNative
         }
     }
 
-    /** @phpstan-assert resource $stream */
-    public static function validate(mixed $stream): void
+    /** @phpstan-assert resource $stream
+     * @return array<array-key, int>
+     */
+    public static function inspect(mixed $stream): array
     {
         if (!is_resource($stream) || get_resource_type($stream) !== 'stream') {
             throw new \InvalidArgumentException('Expected an open native file stream.');
         }
 
-        $metadata = self::call(static fn (): array => stream_get_meta_data($stream), 'Cannot inspect file stream.');
-        // Native sockets and other wrapper-less streams omit this key.
-        // @phpstan-ignore nullCoalesce.offset (PHPStan's metadata shape assumes wrapper_type always exists.)
-        if (($metadata['wrapper_type'] ?? null) !== 'plainfile') {
-            throw new \InvalidArgumentException('Expected a local regular file stream.');
-        }
-        // A user-defined wrapper must not receive stream_stat() merely because
-        // an unsupported stream was passed to the native-file lock API.
-        $stat = self::call(static fn () => fstat($stream), 'Cannot inspect file stream.');
-        if ($stat === false) {
-            throw new FileLockFailureException('Cannot inspect local file stream.');
-        }
-        if (($stat['mode'] & 0170000) !== 0100000) {
-            throw new \InvalidArgumentException('Expected a local regular file stream.');
-        }
-        if (!self::call(static fn (): bool => stream_supports_lock($stream), 'Cannot inspect locking support.')) {
-            throw new FileLockFailureException('File stream does not support locking.');
-        }
+        return self::call(static function () use ($stream): array {
+            $metadata = stream_get_meta_data($stream);
+            // Native sockets and other wrapper-less streams omit this key.
+            // @phpstan-ignore nullCoalesce.offset (PHPStan's metadata shape assumes wrapper_type always exists.)
+            if (($metadata['wrapper_type'] ?? null) !== 'plainfile') {
+                throw new \InvalidArgumentException('Expected a local regular file stream.');
+            }
+            // Reject user-defined wrappers before invoking stream_stat().
+            $stat = fstat($stream);
+            if ($stat === false) {
+                throw new FileLockFailureException('Cannot inspect local file stream.');
+            }
+            if (($stat['mode'] & 0170000) !== 0100000) {
+                throw new \InvalidArgumentException('Expected a local regular file stream.');
+            }
+            if (!stream_supports_lock($stream)) {
+                throw new FileLockFailureException('File stream does not support locking.');
+            }
+            return $stat;
+        }, 'Cannot inspect file stream.');
     }
 
     /** @param resource $stream */

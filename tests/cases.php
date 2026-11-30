@@ -107,6 +107,17 @@ $cases = [
             }
         });
     },
+    'disabled close prevents creating an owned lock file' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $child = new Child($dir, ['disabled-close', $dir . '/lock'], ['-d', 'disable_functions=fclose']);
+            try {
+                $child->wait();
+                Check::same(false, is_file($dir . '/lock'));
+            } finally {
+                $child->kill();
+            }
+        });
+    },
     'unsupported wrapper does not receive a stat call' => static function (): void {
         $scheme = 'componentalockprobe';
         Check::same(true, stream_wrapper_register($scheme, \Componenta\FileLock\Tests\RejectableWrapper::class));
@@ -430,6 +441,38 @@ if (DIRECTORY_SEPARATOR === '/') {
                 Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($dir . '/fifo', LockMode::Exclusive));
             }
             Check::same('keep', file_get_contents($data));
+        });
+    };
+    $cases['POSIX replacement while the original remains busy is not a timeout'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $owner = FileLock::acquire($path, LockMode::Exclusive);
+            $clock = new ManualMonotonicClock();
+            $sleeper = new class($clock, $path) implements SleeperInterface {
+                public int $calls = 0;
+                public function __construct(private ManualMonotonicClock $clock, private string $path) {}
+                public function sleepMicroseconds(int $microseconds): void
+                {
+                    if (++$this->calls === 1) {
+                        Check::same(true, rename($this->path, $this->path . '.old'));
+                        file_put_contents($this->path, 'replacement');
+                    }
+                    $this->clock->advance($microseconds * 1000);
+                }
+            };
+            try {
+                Check::throws(FileLockFailureException::class, static fn () => FileLock::acquireUntil(
+                    $path, LockMode::Exclusive, Deadline::after(10_000_000, $clock), $sleeper,
+                ));
+                Check::same(1, $sleeper->calls);
+                Check::same(true, $owner->isHeld());
+                $replacement = FileLock::tryAcquire($path, LockMode::Exclusive);
+                Check::same(true, $replacement instanceof FileLockGuard);
+                $replacement->release();
+                Check::same(null, FileLock::tryAcquire($path . '.old', LockMode::Exclusive));
+            } finally {
+                $owner->release();
+            }
         });
     };
     $cases['POSIX path replacement during timed wait cannot silently succeed'] = static function (): void {

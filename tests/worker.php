@@ -92,6 +92,16 @@ try {
                 $guard->release();
             }
             break;
+        case 'disabled-close':
+            try {
+                FileLock::tryAcquire($argv[2], LockMode::Exclusive);
+                throw new RuntimeException('Unavailable close was not rejected.');
+            } catch (FileLockFailureException) {
+            }
+            if (file_exists($argv[2])) {
+                throw new RuntimeException('Acquisition created a lock file without a cleanup capability.');
+            }
+            break;
         case 'disabled-restore':
             $warnings = 0;
             set_error_handler(static function () use (&$warnings): bool {

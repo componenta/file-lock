@@ -81,7 +81,7 @@ final class FileLockSet
             foreach (array_keys($names) as $path) {
                 $file = LocalLockFile::open($path);
                 try {
-                    $identity = $file->verify();
+                    $identity = $file->identity;
                     if (isset($files[$identity])) {
                         throw new \InvalidArgumentException('Different lock paths identify the same file.');
                     }
