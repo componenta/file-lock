@@ -153,6 +153,20 @@ try {
             } catch (FileLockFailureException) {
             }
             break;
+        case 'fault-replace-open':
+            require __DIR__ . '/Support/NativeLockFault.php';
+            $path = $argv[2];
+            file_put_contents($path, 'original');
+            \Componenta\Stdlib\Internal\NativeLockFault::$replaceOnOpen = $path;
+            try {
+                FileLock::tryAcquire($path, LockMode::Exclusive);
+                throw new RuntimeException('Acquisition accepted a replaced file.');
+            } catch (FileLockFailureException) {
+            }
+            if (\Componenta\Stdlib\Internal\NativeLockFault::$replaceOnOpen !== null) {
+                throw new RuntimeException('Replacement was never executed.');
+            }
+            break;
         case 'fault-acquire-order':
             require __DIR__ . '/Support/NativeLockFault.php';
             $paths = [$argv[2], $argv[3]];

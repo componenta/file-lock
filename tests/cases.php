@@ -47,6 +47,11 @@ $cases = [
                 $second = ResourceFileLock::tryAcquire($stream, LockMode::Shared);
                 Check::same(true, $second instanceof FileLockGuard);
                 unset($second);
+                // A new guard on the same descriptor could merely convert a
+                // forgotten lock; use an independently opened descriptor.
+                $probe = FileLock::tryAcquire($path, LockMode::Exclusive);
+                Check::same(true, $probe instanceof FileLockGuard);
+                $probe->release();
                 $third = ResourceFileLock::acquire($stream, LockMode::Exclusive);
                 $third->release();
             } finally {
@@ -645,6 +650,33 @@ if (DIRECTORY_SEPARATOR === '/') {
                 Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($dir . '/fifo', LockMode::Exclusive));
             }
             Check::same('keep', file_get_contents($data));
+        });
+    };
+    $cases['POSIX file replacement between lstat and open is rejected'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $child = new Child($dir, ['fault-replace-open', $path]);
+            try {
+                $child->wait();
+                Check::same('original', file_get_contents($path . '.old'));
+                Check::same('replacement', file_get_contents($path));
+                $set = FileLockSet::tryAcquire([$path, $path . '.old'], LockMode::Exclusive);
+                Check::same(true, $set instanceof FileLockSet);
+                $set->release();
+            } finally {
+                $child->kill();
+            }
+        });
+    };
+    $cases['POSIX borrowed directory descriptor is rejected'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $stream = fopen($dir, 'rb');
+            try {
+                Check::throws(InvalidArgumentException::class, static fn () => ResourceFileLock::tryAcquire($stream, LockMode::Shared));
+                Check::same(true, is_resource($stream));
+            } finally {
+                fclose($stream);
+            }
         });
     };
     $cases['POSIX replacement of an earlier locked set member rolls back the entire set'] = static function (): void {

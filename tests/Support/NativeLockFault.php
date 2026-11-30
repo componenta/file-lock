@@ -9,6 +9,7 @@ final class NativeLockFault
 {
     public static bool $failUnlock = false;
     public static bool $failAcquire = false;
+    public static ?string $replaceOnOpen = null;
     public static bool $record = false;
     /** @var list<string> */
     public static array $attempts = [];
@@ -32,4 +33,16 @@ function flock($stream, int $operation, ?int &$wouldBlock = null): bool
         return false;
     }
     return \flock($stream, $operation, $wouldBlock);
+}
+
+/** Fault boundary: change the real directory entry immediately before native open. */
+function fopen(string $filename, string $mode)
+{
+    if (NativeLockFault::$replaceOnOpen === $filename) {
+        NativeLockFault::$replaceOnOpen = null;
+        if (!rename($filename, $filename . '.old') || file_put_contents($filename, 'replacement') !== 11) {
+            throw new \RuntimeException('Cannot replace the test lock file.');
+        }
+    }
+    return \fopen($filename, $mode);
 }
