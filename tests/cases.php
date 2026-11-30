@@ -18,6 +18,7 @@ use Componenta\Stdlib\ResourceFileLock;
 
 require_once __DIR__ . '/Support/Check.php';
 require_once __DIR__ . '/Support/Child.php';
+require_once __DIR__ . '/Support/RejectableWrapper.php';
 
 $cases = [
     'borrowed stream retains contents, cursor and ownership' => static function (): void {
@@ -94,6 +95,33 @@ $cases = [
                 $child->kill();
             }
         });
+    },
+    'disabled restoration preserves the caller warning handler' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $child = new Child($dir, ['disabled-restore', $dir . '/lock'], ['-d', 'disable_functions=restore_error_handler']);
+            try {
+                $child->wait();
+                Check::same(false, is_file($dir . '/lock'));
+            } finally {
+                $child->kill();
+            }
+        });
+    },
+    'unsupported wrapper does not receive a stat call' => static function (): void {
+        $scheme = 'componentalockprobe';
+        Check::same(true, stream_wrapper_register($scheme, \Componenta\FileLock\Tests\RejectableWrapper::class));
+        try {
+            $stream = fopen($scheme . '://file', 'rb');
+            try {
+                \Componenta\FileLock\Tests\RejectableWrapper::$statCalls = 0;
+                Check::throws(InvalidArgumentException::class, static fn () => ResourceFileLock::tryAcquire($stream, LockMode::Shared));
+                Check::same(0, \Componenta\FileLock\Tests\RejectableWrapper::$statCalls);
+            } finally {
+                fclose($stream);
+            }
+        } finally {
+            stream_wrapper_unregister($scheme);
+        }
     },
     'closed borrowed descriptor invalidates its guard' => static function (): void {
         Check::temp(static function (string $dir): void {

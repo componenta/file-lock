@@ -92,6 +92,23 @@ try {
                 $guard->release();
             }
             break;
+        case 'disabled-restore':
+            $warnings = 0;
+            set_error_handler(static function () use (&$warnings): bool {
+                ++$warnings;
+                return true;
+            }, E_WARNING);
+            try {
+                FileLock::tryAcquire($argv[2], LockMode::Exclusive);
+                throw new RuntimeException('Unavailable restoration was not rejected.');
+            } catch (FileLockFailureException) {
+                // The caller's handler must still receive a native warning.
+            }
+            fopen($argv[2] . '/missing', 'rb');
+            if ($warnings !== 1 || file_exists($argv[2])) {
+                throw new RuntimeException('Acquisition changed warning handling or created a lock file.');
+            }
+            break;
         case 'disabled':
             try {
                 FileLock::tryAcquire($argv[2], LockMode::Exclusive);

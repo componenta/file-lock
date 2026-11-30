@@ -16,6 +16,15 @@ final class FileLockNative
      */
     public static function call(\Closure $operation, string $message, bool $quiet = false): mixed
     {
+        // Never install a handler we cannot restore. Disabled native functions
+        // must fail before changing process-wide error handling or opening files.
+        static $handlersAvailable = false;
+        if (!$handlersAvailable) {
+            if (!function_exists('set_error_handler') || !function_exists('restore_error_handler')) {
+                throw new FileLockFailureException('Native error handling is unavailable.');
+            }
+            $handlersAvailable = true;
+        }
         try {
             set_error_handler(static function (int $severity, string $warning, string $file, int $line) use ($quiet): bool {
                 if ($quiet) {
@@ -41,12 +50,14 @@ final class FileLockNative
         }
 
         $metadata = self::call(static fn (): array => stream_get_meta_data($stream), 'Cannot inspect file stream.');
-        $stat = self::call(static fn () => fstat($stream), 'Cannot inspect file stream.');
         // Native sockets and other wrapper-less streams omit this key.
         // @phpstan-ignore nullCoalesce.offset (PHPStan's metadata shape assumes wrapper_type always exists.)
         if (($metadata['wrapper_type'] ?? null) !== 'plainfile') {
             throw new \InvalidArgumentException('Expected a local regular file stream.');
         }
+        // A user-defined wrapper must not receive stream_stat() merely because
+        // an unsupported stream was passed to the native-file lock API.
+        $stat = self::call(static fn () => fstat($stream), 'Cannot inspect file stream.');
         if ($stat === false) {
             throw new FileLockFailureException('Cannot inspect local file stream.');
         }
