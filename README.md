@@ -1,0 +1,49 @@
+# Componenta File Lock
+
+Local whole-file synchronization for PHP 8.4+. One implementation of native file locking, with explicit ownership, bounded waiting and stable lock files.
+
+**Development status:** the monotonic clock API currently lives in the Componenta Clock refactoring branch. This repository is a development package, not a published stable release. Its Composer manifest temporarily requires that exact branch; a consuming root project would need to make the development dependency available itself.
+
+## Public API
+
+All types are in `Componenta\Stdlib`.
+
+| Type | Contract |
+| --- | --- |
+| `LockMode` | `Shared` (multiple cooperating readers), `Exclusive` (one owner). |
+| `ResourceFileLock` | Acquire on an already-open native regular-file stream supplied by the caller. |
+| `FileLock` | Open/create a separate stable lock file without truncating it; own its descriptor. |
+| `FileLockGuard` | Single acquired lock; explicit idempotent release after successful release. |
+| `FileLockSet` | All-or-nothing acquisition of a list of stable lock files in a consistent device/inode order. |
+
+Each acquisition facade offers:
+
+| Method | Result |
+| --- | --- |
+| `acquire(stream/path/paths, LockMode)` | Wait indefinitely for ownership (no library-imposed timeout). |
+| `tryAcquire(stream/path/paths, LockMode)` | Return the guard/set, or `null` only for actual contention. |
+| `acquireUntil(stream/path/paths, LockMode, Deadline, ?SleeperInterface)` | Wait with a monotonic deadline; throw `FileLockTimeoutException` if expired. |
+
+For a single lock, the result is `FileLockGuard`; for a list of paths, it is `FileLockSet`. A deadline must still be live when a native attempt starts. Use `tryAcquire()` for an immediate attempt, including a zero waiting budget. An attempt begun before expiry may finish later: this is not a hard real-time deadline or a filesystem I/O timeout. Waiting polls only on contention and sleeps at most about one millisecond between attempts; the optional sleeper is primarily for testing and application waiting policies.
+
+Call `release()` in a `finally` block. Destruction is best-effort fallback and does not report cleanup failures. `FileLockGuard::isHeld()` reports logical ownership of a still-open stream in the original process, not an independent kernel query. Guards and sets cannot be cloned or serialized.
+
+## Ownership and filesystem constraints
+
+- Borrowed streams must be native, open, regular local files. The caller must exclusively control their lock state, must not close, re-lock or otherwise manipulate that state while a guard is live, and must flush writes before releasing. Borrowed streams are never closed by the library. A second Componenta guard on the exact same live PHP resource is rejected; separately duplicated OS descriptors or external native locking are outside that check.
+- Stable lock paths must be in an existing, application-private, trusted directory. All participating processes must agree on the same lock-file identity and locking protocol. The library never removes lock files, including on contention and failure. Do not rotate, rename or delete active lock files. Lock-file creation obeys the process umask; the caller owns directory permissions. Do not write application data into lock files.
+- Regular-file type and device/inode identity are checked before and after acquisition. POSIX symbolic/hard links and nonregular targets are rejected; nonblocking open avoids waiting on a substituted FIFO. These checks are defense in depth, not a guarantee against an attacker able to mutate the directory concurrently.
+- For data files published by atomic rename, lock a separate stable file. A lock on the old data inode does not protect the new inode. Atomic file publication, flushing and durability are separate concerns.
+- A set opens every distinct normalized path before locking, rejects different paths referring to one file, acquires in the same device/inode order, and releases partial acquisitions in reverse order. A shared deadline is not reset for each file. Duplicate normalized paths are deduplicated; an empty set is a no-op. Use the set API consistently for multi-resource operations: unrelated nested acquisitions or different protocols can still deadlock.
+- Locks follow the platform's native `flock()` semantics. This is not a distributed lock, lease, fencing mechanism, mandatory security boundary, fair queue or guarantee on arbitrary network filesystems or process-level-locking threaded SAPIs. Linux/POSIX advisory and Windows locking semantics differ. Only use filesystems with working whole-file locking and usable file identity. See the [PHP documentation](https://www.php.net/manual/en/function.flock.php).
+- Do not use inherited guards after forking or pass them between processes. A child must acquire independently opened descriptors; the destructor does not explicitly unlock a parent's inherited guard. POSIX lock-file descriptors use close-on-exec.
+
+## Errors
+
+The exceptions in `Componenta\Stdlib\Exception` implement `FileLockExceptionInterface`: `FileLockFailureException` (I/O or native failures), `FileLockTimeoutException` (elapsed deadline), `FileLockCleanupException` (retains both earlier and cleanup failures). Invalid arguments and ownership violations use standard argument/logic exceptions. Cleanup attempts every acquired resource even when a previous cleanup fails.
+
+## Development
+
+Run `composer install` and `composer check` (Pest contracts and maximum-level PHPStan). CI targets PHP 8.4 and 8.5 on Linux and Windows. The same contract cases can run without Composer: set `COMPONENTA_CLOCK_SRC` to the actual Clock refactoring checkout's `src` directory and run `php tests/run.php`. Multiprocess cases need `proc_open` and a local filesystem supporting `flock()`.
+
+This package deliberately does not depend on file readers, file writers, Session, HTTP middleware, DI or Symfony Lock.
