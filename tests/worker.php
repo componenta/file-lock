@@ -92,6 +92,113 @@ try {
                 $guard->release();
             }
             break;
+        case 'fork-set':
+            $paths = [$argv[2], $argv[3]];
+            $set = FileLockSet::acquire($paths, LockMode::Exclusive);
+            $pid = pcntl_fork();
+            if ($pid === -1) {
+                throw new RuntimeException('Cannot fork.');
+            }
+            if ($pid === 0) {
+                try {
+                    $set->release();
+                    exit(2);
+                } catch (LogicException) {
+                    // A second explicit attempt must still reject inherited ownership.
+                    try {
+                        $set->release();
+                        exit(3);
+                    } catch (LogicException) {
+                        unset($set);
+                        exit(0);
+                    }
+                }
+            }
+            try {
+                if (pcntl_waitpid($pid, $status) !== $pid || !pcntl_wifexited($status) || pcntl_wexitstatus($status) !== 0) {
+                    throw new RuntimeException('Inherited lock set was usable in child.');
+                }
+                foreach ($paths as $path) {
+                    if (FileLock::tryAcquire($path, LockMode::Exclusive) !== null) {
+                        throw new RuntimeException('Child released a parent lock.');
+                    }
+                }
+            } finally {
+                $set->release();
+            }
+            break;
+        case 'disabled-introspection':
+            $stream = fopen($argv[2], 'c+b');
+            try {
+                try {
+                    \Componenta\Stdlib\ResourceFileLock::tryAcquire($stream, LockMode::Exclusive);
+                    throw new RuntimeException('Missing resource introspection was not rejected.');
+                } catch (FileLockFailureException) {
+                }
+                $probe = fopen($argv[2], 'c+b');
+                try {
+                    if (!is_resource($stream) || !flock($probe, LOCK_EX | LOCK_NB)) {
+                        throw new RuntimeException('Failed introspection affected borrowed ownership.');
+                    }
+                    flock($probe, LOCK_UN);
+                } finally {
+                    fclose($probe);
+                }
+            } finally {
+                fclose($stream);
+            }
+            try {
+                FileLock::tryAcquire($argv[2], LockMode::Exclusive);
+                throw new RuntimeException('Missing owned resource introspection was not rejected.');
+            } catch (FileLockFailureException) {
+            }
+            break;
+        case 'fault-acquire-order':
+            require __DIR__ . '/Support/NativeLockFault.php';
+            $paths = [$argv[2], $argv[3]];
+            foreach ($paths as $path) {
+                file_put_contents($path, '');
+            }
+            foreach (['tryAcquire', 'acquire'] as $method) {
+                \Componenta\Stdlib\Internal\NativeLockFault::$failAcquire = true;
+                try {
+                    FileLock::$method($paths[0], LockMode::Exclusive);
+                    throw new RuntimeException('Native error was mistaken for success or contention.');
+                } catch (FileLockFailureException) {
+                }
+            }
+            usort($paths, static function (string $a, string $b): int {
+                $as = stat($a);
+                $bs = stat($b);
+                return strcmp($as['dev'] . ':' . $as['ino'], $bs['dev'] . ':' . $bs['ino']);
+            });
+            \Componenta\Stdlib\Internal\NativeLockFault::$record = true;
+            foreach ([$paths, array_reverse($paths)] as $order) {
+                \Componenta\Stdlib\Internal\NativeLockFault::$attempts = [];
+                $set = FileLockSet::acquire([...$order, $order[0]], LockMode::Exclusive);
+                try {
+                    $actual = array_map('basename', \Componenta\Stdlib\Internal\NativeLockFault::$attempts);
+                    if ($actual !== array_map('basename', $paths)) {
+                        throw new RuntimeException('Inconsistent lock-set order: ' . implode(', ', $actual));
+                    }
+                } finally {
+                    $set->release();
+                }
+            }
+            \Componenta\Stdlib\Internal\NativeLockFault::$record = false;
+            $set = FileLockSet::acquire($paths, LockMode::Exclusive);
+            \Componenta\Stdlib\Internal\NativeLockFault::$failUnlock = true;
+            try {
+                $set->release();
+                throw new RuntimeException('Lock-set cleanup failure was not reported.');
+            } catch (FileLockFailureException) {
+            }
+            $retry = FileLockSet::tryAcquire($paths, LockMode::Exclusive);
+            if ($retry === null) {
+                throw new RuntimeException('Lock-set cleanup failure left a member locked.');
+            }
+            $retry->release();
+            break;
         case 'fault-unlock':
             require __DIR__ . '/Support/NativeLockFault.php';
             $stream = fopen($argv[2], 'c+b');

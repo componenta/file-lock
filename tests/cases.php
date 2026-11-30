@@ -193,6 +193,69 @@ $cases = [
             $free->release();
         });
     },
+    'collaborator timeout exceptions do not impersonate an elapsed deadline' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $owner = FileLock::acquire($path, LockMode::Exclusive);
+            $failure = new FileLockTimeoutException('collaborator failed before expiry');
+            $clock = new ManualMonotonicClock();
+            $sleeper = new class($failure) implements SleeperInterface {
+                public function __construct(private FileLockTimeoutException $failure) {}
+                public function sleepMicroseconds(int $microseconds): void { throw $this->failure; }
+            };
+            $brokenClock = new class($failure) implements \Componenta\Clock\MonotonicClockInterface {
+                private int $samples = 0;
+                public function __construct(private FileLockTimeoutException $failure) {}
+                public function nowNanoseconds(): int
+                {
+                    if (++$this->samples === 3) {
+                        throw $this->failure;
+                    }
+                    return 0;
+                }
+            };
+            try {
+                foreach ([$clock, $brokenClock] as $source) {
+                    $caught = Check::throws(FileLockFailureException::class, static fn () => FileLock::acquireUntil(
+                        $path, LockMode::Exclusive, Deadline::after(10_000_000, $source), $sleeper,
+                    ));
+                    Check::same($failure, $caught->getPrevious());
+                }
+                Check::same(0, $clock->nowNanoseconds());
+                Check::same(null, FileLock::tryAcquire($path, LockMode::Exclusive));
+            } finally {
+                $owner->release();
+            }
+            $free = FileLock::tryAcquire($path, LockMode::Exclusive);
+            Check::same(true, $free instanceof FileLockGuard);
+            $free->release();
+        });
+    },
+    'missing descriptor introspection functions are reported as native failures' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            foreach (['get_resource_type', 'get_resource_id'] as $function) {
+                $child = new Child($dir, ['disabled-introspection', $dir . '/' . $function], ['-d', 'disable_functions=' . $function]);
+                try {
+                    $child->wait();
+                    Check::same(true, is_file($dir . '/' . $function));
+                } finally {
+                    $child->kill();
+                }
+            }
+        });
+    },
+    'native acquisition errors are not busy and acquisition order is deterministic' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $child = new Child($dir, ['fault-acquire-order', $dir . '/a', $dir . '/b']);
+            try {
+                $child->wait();
+                Check::same(true, is_file($dir . '/a'));
+                Check::same(true, is_file($dir . '/b'));
+            } finally {
+                $child->kill();
+            }
+        });
+    },
     'shared guards coexist and block an exclusive contender' => static function (): void {
         Check::temp(static function (string $dir): void {
             $path = $dir . '/lock';
@@ -620,6 +683,32 @@ if (DIRECTORY_SEPARATOR === '/') {
             }
         });
     };
+    $cases['POSIX path removal during an expired clock sample is not a timeout'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $owner = FileLock::acquire($path, LockMode::Exclusive);
+            $clock = new class($path) implements \Componenta\Clock\MonotonicClockInterface {
+                private int $samples = 0;
+                public function __construct(private string $path) {}
+                public function nowNanoseconds(): int
+                {
+                    if (++$this->samples === 2) {
+                        Check::same(true, rename($this->path, $this->path . '.old'));
+                        return 1000;
+                    }
+                    return 0;
+                }
+            };
+            try {
+                Check::throws(FileLockFailureException::class, static fn () => FileLock::acquireUntil(
+                    $path, LockMode::Exclusive, Deadline::after(1000, $clock),
+                ));
+                Check::same(null, FileLock::tryAcquire($path . '.old', LockMode::Exclusive));
+            } finally {
+                $owner->release();
+            }
+        });
+    };
     $cases['POSIX replacement while the original remains busy is not a timeout'] = static function (): void {
         Check::temp(static function (string $dir): void {
             $path = $dir . '/lock';
@@ -682,6 +771,20 @@ if (DIRECTORY_SEPARATOR === '/') {
 }
 
 if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
+    $cases['forked child cannot release an inherited lock set'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $paths = [$dir . '/a', $dir . '/b'];
+            $child = new Child($dir, ['fork-set', ...$paths]);
+            try {
+                $child->wait();
+                $set = FileLockSet::tryAcquire($paths, LockMode::Exclusive);
+                Check::same(true, $set instanceof FileLockSet);
+                $set->release();
+            } finally {
+                $child->kill();
+            }
+        });
+    };
     $cases['forked child cannot release inherited parent lock'] = static function (): void {
         Check::temp(static function (string $dir): void {
             $path = $dir . '/lock';

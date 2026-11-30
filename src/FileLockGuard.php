@@ -24,20 +24,14 @@ final class FileLockGuard
 
     /** @var resource|null */
     private $stream;
-    private readonly int $id;
     private readonly int $process;
     private bool $held = false;
 
     /** @param resource $stream */
-    private function __construct($stream, private readonly ?LocalLockFile $file)
+    private function __construct($stream, private readonly int $id, private readonly ?LocalLockFile $file)
     {
         $this->stream = $stream;
-        $this->id = get_resource_id($stream);
-        $pid = FileLockNative::call(static fn () => getmypid(), 'Cannot determine lock owner process.');
-        if ($pid === false) {
-            throw new FileLockFailureException('Cannot determine lock owner process.');
-        }
-        $this->process = $pid;
+        $this->process = FileLockNative::processId();
     }
 
     /**
@@ -62,10 +56,11 @@ final class FileLockGuard
         }
         // Reject reentry before constructing a new guard that could close an
         // owned descriptor belonging to the existing guard on destruction.
-        if ((self::$owners[get_resource_id($stream)] ?? null)?->get() !== null) {
+        $id = FileLockNative::resourceId($stream);
+        if ((self::$owners[$id] ?? null)?->get() !== null) {
             throw new \LogicException('The stream already has a Componenta lock owner.');
         }
-        $guard = new self($stream, $file);
+        $guard = new self($stream, $id, $file);
         self::$owners[$guard->id] = \WeakReference::create($guard);
         try {
             if ($deadline === null) {
@@ -151,36 +146,47 @@ final class FileLockGuard
     private function wait($stream, LockMode $mode, Deadline $deadline, SleeperInterface $sleeper): bool
     {
         while (true) {
-            if (getmypid() !== $this->process) {
-                throw new \LogicException('A lock acquisition cannot continue in a different process.');
-            }
             $this->file?->verify();
-            try {
-                $remaining = $deadline->remainingNanoseconds();
-            } catch (\RuntimeException $error) {
-                throw new FileLockFailureException('Cannot measure lock deadline.', previous: $error);
-            }
+            $remaining = $this->readRemaining($deadline);
             if ($remaining <= 0) {
+                // A custom clock can run application code during sampling.
+                // Never mistake an observed path replacement for expiry.
+                $this->file?->verify();
                 throw new FileLockTimeoutException('Timed out waiting for a file lock.');
-            }
-            if (getmypid() !== $this->process) {
-                throw new \LogicException('A lock acquisition cannot continue in a different process.');
             }
             if (FileLockNative::lock($stream, $mode, false)) {
                 return true;
             }
+            $remaining = $this->readRemaining($deadline);
+            if ($remaining <= 0) {
+                $this->file?->verify();
+                throw new FileLockTimeoutException('Timed out waiting for a file lock.');
+            }
             try {
-                $remaining = $deadline->remainingNanoseconds();
-                if ($remaining <= 0) {
-                    $this->file?->verify();
-                    throw new FileLockTimeoutException('Timed out waiting for a file lock.');
-                }
                 $sleeper->sleepMicroseconds((int) max(1, min(1000, ceil($remaining / 1000))));
-            } catch (FileLockTimeoutException $error) {
-                throw $error;
             } catch (\RuntimeException $error) {
+                // A collaborator's exception is not evidence that our deadline expired.
                 throw new FileLockFailureException('Cannot wait for a file lock.', previous: $error);
             }
+        }
+    }
+
+    private function readRemaining(Deadline $deadline): int|float
+    {
+        $this->assertAcquiringProcess();
+        try {
+            $remaining = $deadline->remainingNanoseconds();
+        } catch (\RuntimeException $error) {
+            throw new FileLockFailureException('Cannot measure lock deadline.', previous: $error);
+        }
+        $this->assertAcquiringProcess();
+        return $remaining;
+    }
+
+    private function assertAcquiringProcess(): void
+    {
+        if (getmypid() !== $this->process) {
+            throw new \LogicException('A lock acquisition cannot continue in a different process.');
         }
     }
 

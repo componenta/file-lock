@@ -47,11 +47,14 @@ final class FileLockNative
      */
     public static function inspect(mixed $stream): array
     {
-        if (!is_resource($stream) || get_resource_type($stream) !== 'stream') {
+        if (!is_resource($stream)) {
             throw new \InvalidArgumentException('Expected an open native file stream.');
         }
 
         return self::call(static function () use ($stream): array {
+            if (get_resource_type($stream) !== 'stream') {
+                throw new \InvalidArgumentException('Expected an open native file stream.');
+            }
             $metadata = stream_get_meta_data($stream);
             // Native sockets and other wrapper-less streams omit this key.
             // @phpstan-ignore nullCoalesce.offset (PHPStan's metadata shape assumes wrapper_type always exists.)
@@ -71,6 +74,25 @@ final class FileLockNative
             }
             return $stat;
         }, 'Cannot inspect file stream.');
+    }
+
+    /** @param resource $stream */
+    public static function resourceId($stream): int
+    {
+        try {
+            return get_resource_id($stream);
+        } catch (\Error $error) {
+            throw new FileLockFailureException('Cannot determine file stream identity.', previous: $error);
+        }
+    }
+
+    public static function processId(): int
+    {
+        $pid = self::call(static fn () => getmypid(), 'Cannot determine lock owner process.');
+        if ($pid === false) {
+            throw new FileLockFailureException('Cannot determine lock owner process.');
+        }
+        return $pid;
     }
 
     /** @param resource $stream */

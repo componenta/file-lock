@@ -7,6 +7,7 @@ namespace Componenta\Stdlib;
 use Componenta\Clock\Deadline;
 use Componenta\Clock\SleeperInterface;
 use Componenta\Stdlib\Internal\FileLockCleanup;
+use Componenta\Stdlib\Internal\FileLockNative;
 use Componenta\Stdlib\Internal\LocalLockFile;
 
 /**
@@ -16,7 +17,7 @@ use Componenta\Stdlib\Internal\LocalLockFile;
 final class FileLockSet
 {
     /** @param list<FileLockGuard> $guards */
-    private function __construct(private array $guards) {}
+    private function __construct(private array $guards, private readonly ?int $process) {}
 
     /** @param list<string> $paths
      * @throws Exception\FileLockExceptionInterface
@@ -51,6 +52,12 @@ final class FileLockSet
     /** @throws Exception\FileLockExceptionInterface */
     public function release(): void
     {
+        if ($this->guards === []) {
+            return;
+        }
+        if (getmypid() !== $this->process) {
+            throw new \LogicException('A lock set cannot be released in a different process.');
+        }
         $guards = array_reverse($this->guards);
         $this->guards = [];
         FileLockCleanup::run(array_map(static fn (FileLockGuard $guard): \Closure => $guard->release(...), $guards));
@@ -104,7 +111,7 @@ final class FileLockSet
                 foreach ($files as $file) {
                     $file->verify();
                 }
-                return new self($guards);
+                return new self($guards, $guards === [] ? null : FileLockNative::processId());
             }
         } catch (\Throwable $error) {
             $failure = $error;
@@ -137,6 +144,9 @@ final class FileLockSet
 
     public function __destruct()
     {
+        if (!isset($this->process) || getmypid() !== $this->process) {
+            return;
+        }
         try {
             $this->release();
         } catch (\Throwable) {
