@@ -5,3 +5,4 @@
 /.mutation/
 /infection.json5
 /tests/Mutation/.phpunit.cache/
+/.coverage/

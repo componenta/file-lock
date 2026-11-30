@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
+if (getenv('COMPONENTA_FILE_LOCK_COVERAGE_DIR') !== false) {
+    require __DIR__ . '/Support/CollectCoverage.php';
+}
 
 use Componenta\Clock\Deadline;
 use Componenta\Stdlib\Exception\FileLockFailureException;

@@ -39,7 +39,8 @@
         ],
         "test:pest": "@php vendor/bin/pest tests/FileLockTest.php",
         "coverage": "@php vendor/bin/pest tests/FileLockTest.php --coverage",
-        "mutation": "python3 tools/mutation-audit.py"
+        "mutation": "python3 tools/mutation-audit.py",
+        "coverage:processes": "python3 tools/process-coverage.py"
     },
     "minimum-stability": "stable",
     "prefer-stable": true,
