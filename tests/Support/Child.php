@@ -60,8 +60,13 @@ final class Child
         $process = $this->process;
         $this->process = null;
         $code = proc_close($process);
-        if ($success && $code !== 0 && ($status['exitcode'] ?? -1) !== 0) {
-            throw new \RuntimeException('Child failed: ' . $this->output());
+        if ($success) {
+            if ($code !== 0 && ($status['exitcode'] ?? -1) !== 0) {
+                throw new \RuntimeException('Child failed: ' . $this->output());
+            }
+            if (file_get_contents($this->stderr) !== '') {
+                throw new \RuntimeException('Child produced unexpected diagnostics: ' . $this->output());
+            }
         }
     }
 

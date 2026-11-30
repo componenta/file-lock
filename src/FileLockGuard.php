@@ -173,20 +173,23 @@ final class FileLockGuard
 
     private function readRemaining(Deadline $deadline): int|float
     {
-        $this->assertAcquiringProcess();
+        $this->assertAcquiringContext();
         try {
             $remaining = $deadline->remainingNanoseconds();
         } catch (\RuntimeException $error) {
             throw new FileLockFailureException('Cannot measure lock deadline.', previous: $error);
         }
-        $this->assertAcquiringProcess();
+        $this->assertAcquiringContext();
         return $remaining;
     }
 
-    private function assertAcquiringProcess(): void
+    private function assertAcquiringContext(): void
     {
         if (getmypid() !== $this->process) {
             throw new \LogicException('A lock acquisition cannot continue in a different process.');
+        }
+        if (!is_resource($this->stream)) {
+            throw new FileLockFailureException('The caller closed the stream during lock acquisition.');
         }
     }
 

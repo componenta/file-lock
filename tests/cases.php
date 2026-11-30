@@ -951,9 +951,23 @@ if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
     };
 }
 
-// Fast, deterministic native-boundary checks precede integration scenarios.
+// Isolate each case module's local variables and reject duplicate scenario names.
+$loadCases = static fn (string $file): array => require __DIR__ . '/Support/' . $file;
+foreach (['DeadlineCases.php', 'PathAliasCases.php', 'BoundaryCases.php'] as $module) {
+    $additional = $loadCases($module);
+    if (array_intersect_key($cases, $additional) !== []) {
+        throw new LogicException('Duplicate contract scenarios in ' . $module);
+    }
+    $cases += $additional;
+}
+// Fast, deterministic boundary checks precede integration scenarios. They also
+// make failing mutations stop on a violated contract before long-running cases.
 $preflight = array_intersect_key($cases, array_flip([
     'cleanup attempts all steps and preserves every earlier failure',
     'all acquisition facades preserve the native waiting policy',
+    'fractional waits round up and interrupted waits remeasure the live deadline',
+    'borrowed stream invalidated by a waiting collaborator is a failure, not a timeout',
+    'borrowed stream closed during an expired clock sample is an infrastructure failure',
+    'sleeper failure is reported without waiting for eventual deadline expiry',
 ]));
-return $preflight + $cases + (require __DIR__ . '/Support/PathAliasCases.php') + (require __DIR__ . '/Support/BoundaryCases.php');
+return $preflight + $cases;
