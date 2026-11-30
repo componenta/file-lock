@@ -24,3 +24,27 @@ jobs:
           name: mutation-report
           path: .mutation/
           include-hidden-files: true
+  windows-recheck:
+    needs: mutation
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring
+          tools: composer:v2
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutation-report
+          path: .mutation/
+      - run: python tools/mutation-audit.py --recheck
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-cross-platform
+          path: .mutation/combined.json
+          include-hidden-files: true
