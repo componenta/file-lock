@@ -29,12 +29,14 @@
         }
     },
     "scripts": {
-        "test": "@php vendor/bin/pest",
+        "test": "@php tests/run.php",
         "analyse": "@php vendor/bin/phpstan analyse src --level=max --no-progress",
         "check": [
             "@test",
             "@analyse"
-        ]
+        ],
+        "test:pest": "@php vendor/bin/pest tests/FileLockTest.php",
+        "coverage": "@php vendor/bin/pest tests/FileLockTest.php --coverage"
     },
     "minimum-stability": "stable",
     "prefer-stable": true,

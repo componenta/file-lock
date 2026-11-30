@@ -19,10 +19,11 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: mbstring
           tools: composer:v2
-          coverage: none
+          coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.php == '8.4' && 'xdebug' || 'none' }}
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
-      - run: php tests/run.php
-      - run: composer test
-        if: runner.os == 'Linux'
-      - run: composer analyse
+      - run: composer check
+      - run: composer coverage
+        if: runner.os == 'Linux' && matrix.php == '8.4'
+      - run: composer test:pest
+        if: runner.os == 'Linux' && matrix.php == '8.5'

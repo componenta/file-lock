@@ -6,6 +6,9 @@ require __DIR__ . '/bootstrap.php';
 
 $failed = 0;
 $cases = require __DIR__ . '/cases.php';
+if ($cases === []) {
+    throw new RuntimeException('No file lock contract cases were registered.');
+}
 foreach ($cases as $name => $case) {
     try {
         $case();
