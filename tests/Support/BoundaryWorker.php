@@ -167,6 +167,14 @@ switch ($argv[1]) {
                 NativeLockFault::$directoryStats = [];
             }
         }
+        // An already canonical directory path does not need alias comparison.
+        // Missing directory identity does not invalidate a usable file identity.
+        NativeLockFault::$directoryStats = [$directory => array_replace($normal, ['ino' => 0])];
+        try {
+            $available($directory . DIRECTORY_SEPARATOR . 'lock');
+        } finally {
+            NativeLockFault::$directoryStats = [];
+        }
         $available($path);
         Check::same(true, is_file($directory . DIRECTORY_SEPARATOR . 'lock'));
         unlink($directory . DIRECTORY_SEPARATOR . 'lock');
@@ -194,6 +202,18 @@ switch ($argv[1]) {
         NativeLockFault::$zeroNamedIdentityReads = 1;
         NativeLockFault::$afterLstat = static function () use ($path): void {
             Check::same(true, unlink($path));
+        };
+        Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+        Check::same(false, is_file($path));
+        $make('lock');
+        $available($path);
+        // Two consecutive observations omit identity; removal immediately after
+        // the second must not cause a new lock file to be opened or created.
+        NativeLockFault::$zeroNamedIdentityReads = 2;
+        NativeLockFault::$afterLstat = static function () use ($path): void {
+            NativeLockFault::$afterLstat = static function () use ($path): void {
+                Check::same(true, unlink($path));
+            };
         };
         Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
         Check::same(false, is_file($path));
