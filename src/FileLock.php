@@ -17,8 +17,7 @@ final class FileLock
     /** @throws Exception\FileLockExceptionInterface */
     public static function acquire(string $path, LockMode $mode): FileLockGuard
     {
-        return self::obtain($path, $mode, true)
-            ?? throw new \LogicException('Blocking acquisition returned contention.');
+        return self::obtain($path, $mode, true);
     }
 
     /** @throws Exception\FileLockExceptionInterface */
@@ -34,20 +33,19 @@ final class FileLock
         Deadline $deadline,
         ?SleeperInterface $sleeper = null,
     ): FileLockGuard {
-        return self::obtain($path, $mode, false, $deadline, $sleeper)
-            ?? throw new \LogicException('Timed acquisition returned contention.');
+        return self::obtain($path, $mode, $deadline, $sleeper);
     }
 
+    /** @return ($wait is false ? FileLockGuard|null : FileLockGuard) */
     private static function obtain(
         string $path,
         LockMode $mode,
-        bool $blocking,
-        ?Deadline $deadline = null,
+        bool|Deadline $wait,
         ?SleeperInterface $sleeper = null,
     ): ?FileLockGuard {
         $file = LocalLockFile::open(LocalLockFile::normalize($path));
         try {
-            return FileLockGuard::obtain($file->stream(), $mode, $blocking, $deadline, $sleeper, $file);
+            return FileLockGuard::obtain($file->stream(), $mode, $wait, $sleeper, $file);
         } catch (\Throwable $failure) {
             FileLockCleanup::run([$file->close(...)], $failure);
             throw $failure;

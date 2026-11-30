@@ -24,8 +24,7 @@ final class FileLockSet
      */
     public static function acquire(array $paths, LockMode $mode): self
     {
-        return self::obtain($paths, $mode, true)
-            ?? throw new \LogicException('Blocking acquisition returned contention.');
+        return self::obtain($paths, $mode, true);
     }
 
     /** @param list<string> $paths
@@ -45,8 +44,7 @@ final class FileLockSet
         Deadline $deadline,
         ?SleeperInterface $sleeper = null,
     ): self {
-        return self::obtain($paths, $mode, false, $deadline, $sleeper)
-            ?? throw new \LogicException('Timed acquisition returned contention.');
+        return self::obtain($paths, $mode, $deadline, $sleeper);
     }
 
     /** @throws Exception\FileLockExceptionInterface */
@@ -63,12 +61,14 @@ final class FileLockSet
         FileLockCleanup::run(array_map(static fn (FileLockGuard $guard): \Closure => $guard->release(...), $guards));
     }
 
-    /** @param array<array-key, mixed> $paths */
+    /**
+     * @param array<array-key, mixed> $paths
+     * @return ($wait is false ? self|null : self)
+     */
     private static function obtain(
         array $paths,
         LockMode $mode,
-        bool $blocking,
-        ?Deadline $deadline = null,
+        bool|Deadline $wait,
         ?SleeperInterface $sleeper = null,
     ): ?self {
         if (!array_is_list($paths)) {
@@ -102,7 +102,7 @@ final class FileLockSet
             // Device/inode identity, not caller order or a path alias.
             ksort($files, SORT_STRING);
             foreach ($files as $file) {
-                $guard = FileLockGuard::obtain($file->stream(), $mode, $blocking, $deadline, $sleeper, $file);
+                $guard = FileLockGuard::obtain($file->stream(), $mode, $wait, $sleeper, $file);
                 if ($guard === null) {
                     break;
                 }

@@ -19,8 +19,7 @@ final class ResourceFileLock
      */
     public static function acquire($stream, LockMode $mode): FileLockGuard
     {
-        return FileLockGuard::obtain($stream, $mode, true)
-            ?? throw new \LogicException('Blocking acquisition returned contention.');
+        return FileLockGuard::obtain($stream, $mode, true);
     }
 
     /**
@@ -44,7 +43,6 @@ final class ResourceFileLock
         Deadline $deadline,
         ?SleeperInterface $sleeper = null,
     ): FileLockGuard {
-        return FileLockGuard::obtain($stream, $mode, false, $deadline, $sleeper)
-            ?? throw new \LogicException('Timed acquisition returned contention.');
+        return FileLockGuard::obtain($stream, $mode, $deadline, $sleeper);
     }
 }

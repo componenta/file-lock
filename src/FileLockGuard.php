@@ -36,12 +36,13 @@ final class FileLockGuard
 
     /**
      * @internal Used only by the acquisition facades.
+     * @param bool|Deadline $wait true waits indefinitely, false attempts once, Deadline waits within the budget.
+     * @return ($wait is false ? self|null : self)
      */
     public static function obtain(
         mixed $stream,
         LockMode $mode,
-        bool $blocking,
-        ?Deadline $deadline = null,
+        bool|Deadline $wait,
         ?SleeperInterface $sleeper = null,
         ?LocalLockFile $file = null,
     ): ?self {
@@ -63,11 +64,11 @@ final class FileLockGuard
         $guard = new self($stream, $id, $file);
         self::$owners[$guard->id] = \WeakReference::create($guard);
         try {
-            if ($deadline === null) {
-                $file?->verify();
-                $acquired = FileLockNative::lock($stream, $mode, $blocking);
+            if ($wait instanceof Deadline) {
+                $acquired = $guard->wait($stream, $mode, $wait, $sleeper ?? new NativeSleeper());
             } else {
-                $acquired = $guard->wait($stream, $mode, $deadline, $sleeper ?? new NativeSleeper());
+                $file?->verify();
+                $acquired = FileLockNative::lock($stream, $mode, $wait);
             }
             // Mark ownership before any verification that might throw.
             $guard->held = $acquired;
@@ -149,7 +150,7 @@ final class FileLockGuard
     }
 
     /** @param resource $stream */
-    private function wait($stream, LockMode $mode, Deadline $deadline, SleeperInterface $sleeper): bool
+    private function wait($stream, LockMode $mode, Deadline $deadline, SleeperInterface $sleeper): true
     {
         while (true) {
             $this->file?->verify();
