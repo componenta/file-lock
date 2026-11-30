@@ -7,6 +7,10 @@ use Componenta\FileLock\Tests\Child;
 
 $cases = [];
 foreach ([
+    'audit-preflight' => ['an owned path changed before flock is rejected without a native attempt', ['lock' => 'new', 'lock.old' => 'keep']],
+    'audit-open-verification' => ['opening an owned file rejects a replaced entry and closes its handle', ['lock' => 'new', 'lock.old' => 'keep']],
+    'audit-descriptor-destruction' => ['owned file destruction invalidates a retained descriptor alias', ['lock' => 'keep']],
+    'audit-named-retry' => ['named metadata retry observes the current entry and rejects observed symlinks', ['lock' => 'new', 'lock.old' => 'keep', 'target' => 'keep']],
     'audit-directory-metadata' => ['directory resolution rejects inconsistent identity before opening a file', ['lock' => null]],
     'audit-file-metadata' => ['observed link count and disappearing named identity cannot be ignored', ['lock' => 'keep']],
     'audit-owned-boundary' => ['owned descriptor boundaries reject mismatches and report busy cleanup failure', ['lock' => 'keep', 'other' => 'keep']],
@@ -17,7 +21,7 @@ foreach ([
     'audit-set-rollback' => ['busy lock set stops and unwinds acquired members in reverse order', ['a' => 'keep', 'b' => 'keep', 'c' => 'keep', 'd' => 'keep']],
     'audit-path-race' => ['path replacement during successful and busy native attempts is rejected', ['free' => 'new', 'free.old' => 'keep', 'busy' => 'new', 'busy.old' => 'keep']],
 ] as $command => [$name, $expected]) {
-    if (in_array($command, ['audit-path-race', 'audit-hardlink-race', 'audit-file-metadata'], true) && DIRECTORY_SEPARATOR !== '/') {
+    if (in_array($command, ['audit-path-race', 'audit-hardlink-race', 'audit-file-metadata', 'audit-preflight', 'audit-open-verification', 'audit-named-retry'], true) && DIRECTORY_SEPARATOR !== '/') {
         continue;
     }
     $cases[$name] = static function () use ($command, $expected): void {

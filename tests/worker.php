@@ -21,6 +21,10 @@ try {
         case 'exec-locked':
             require __DIR__ . '/Support/ProcessWorker.php';
             break;
+        case 'audit-preflight':
+        case 'audit-open-verification':
+        case 'audit-descriptor-destruction':
+        case 'audit-named-retry':
         case 'audit-directory-metadata':
         case 'audit-file-metadata':
         case 'audit-owned-boundary':

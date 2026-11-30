@@ -34,7 +34,95 @@ $available = static function (string $path): void {
     $guard->release();
 };
 
+// Change a real entry in a separate process, preserving the parent's stat cache.
+$replaceEntry = static function (string $path): void {
+    $process = proc_open([PHP_BINARY, '-r', 'exit(rename($argv[1], $argv[1].".old") && file_put_contents($argv[1], "new") === 3 ? 0 : 1);', $path],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Cannot start path replacement.');
+    }
+    foreach ($pipes as $pipe) {
+        fclose($pipe);
+    }
+    Check::same(0, proc_close($process));
+};
+
 switch ($argv[1]) {
+    case 'audit-preflight':
+        $path = $make('lock');
+        $owner = FileLock::acquire($path, LockMode::Exclusive);
+        $file = LocalLockFile::open(LocalLockFile::normalize($path));
+        try {
+            $replaceEntry($path);
+            // A blocking native call on the old, still-locked inode could hang.
+            // Use a nonblocking call and inspect the native boundary to establish
+            // that an already observed invalid path never reaches flock at all.
+            NativeLockFault::$record = true;
+            NativeLockFault::$operations = [];
+            Check::throws(FileLockFailureException::class, static fn () => FileLockGuard::obtain($file->stream(), LockMode::Exclusive, false, file: $file));
+            Check::same([], NativeLockFault::$operations);
+            NativeLockFault::$record = false;
+            Check::same(null, FileLock::tryAcquire($path . '.old', LockMode::Shared));
+            $available($path);
+        } finally {
+            NativeLockFault::$record = false;
+            $file->close();
+            $owner->release();
+        }
+        $available($path . '.old');
+        break;
+
+    case 'audit-open-verification':
+        $path = $make('lock');
+        NativeLockFault::$afterFstat = static function () use ($path, $replaceEntry): void {
+            $replaceEntry($path);
+        };
+        Check::throws(FileLockFailureException::class, static fn () => LocalLockFile::open($path));
+        $available($path);
+        $available($path . '.old');
+        break;
+
+    case 'audit-descriptor-destruction':
+        $path = $make('lock');
+        $file = LocalLockFile::open(LocalLockFile::normalize($path));
+        $alias = $file->stream();
+        // A retained alias must not extend the lifetime of an owned handle.
+        unset($file);
+        try {
+            Check::same(false, is_resource($alias));
+        } finally {
+            if (is_resource($alias)) {
+                fclose($alias);
+            }
+        }
+        $available($path);
+        break;
+
+    case 'audit-named-retry':
+        $path = $make('lock');
+        $target = $make('target');
+        // An invalid named observation must be rejected even if a subsequent
+        // observation would find an ordinary file at the same path.
+        unlink($path);
+        symlink($target, $path);
+        NativeLockFault::$zeroNamedIdentityReads = 1;
+        NativeLockFault::$afterLstat = static function () use ($path): void {
+            Check::same(true, unlink($path));
+            Check::same(4, file_put_contents($path, 'keep'));
+        };
+        Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+        Check::same('keep', file_get_contents($target));
+        $available($path);
+        // The retry must not reuse the cached identity of the renamed file.
+        NativeLockFault::$zeroNamedIdentityReads = 1;
+        NativeLockFault::$afterLstat = static function () use ($path, $replaceEntry): void {
+            $replaceEntry($path);
+        };
+        $available($path);
+        Check::same('new', file_get_contents($path));
+        $available($path . '.old');
+        break;
+
     case 'audit-directory-metadata':
         $directory = realpath($dir);
         $alternate = $directory . DIRECTORY_SEPARATOR . '.';
