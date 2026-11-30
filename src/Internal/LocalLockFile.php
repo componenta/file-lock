@@ -29,10 +29,8 @@ final class LocalLockFile
         if ($name === '' || $name === '.' || $name === '..') {
             throw new \InvalidArgumentException('Invalid lock-file name.');
         }
-        if (DIRECTORY_SEPARATOR === '\\' && (preg_match('/[<>:"|?*\x00-\x1f]/', $name) === 1
-            || rtrim($name, ". ") !== $name
-            || preg_match('/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)(?:\.|$)/i', $name) === 1)) {
-            throw new \InvalidArgumentException('Invalid Windows lock-file name.');
+        if (DIRECTORY_SEPARATOR === '\\') {
+            WindowsLockName::validate($name);
         }
 
         $directory = FileLockNative::call(static fn () => realpath(dirname($path)), 'Cannot resolve lock directory.');

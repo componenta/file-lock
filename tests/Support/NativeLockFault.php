@@ -11,6 +11,15 @@ final class NativeLockFault
     public static bool $failAcquire = false;
     public static ?string $replaceOnOpen = null;
     public static bool $record = false;
+    /** @var list<array{string, int}> */
+    public static array $operations = [];
+    public static ?string $failOpen = null;
+    public static ?string $warnOpen = null;
+    public static bool $failStat = false;
+    public static bool $noLockSupport = false;
+    public static bool $failPid = false;
+    public static bool $failClose = false;
+    public static bool $zeroIdentity = false;
     /** @var list<string> */
     public static array $attempts = [];
 }
@@ -18,6 +27,9 @@ final class NativeLockFault
 /** @param resource $stream */
 function flock($stream, int $operation, ?int &$wouldBlock = null): bool
 {
+    if (NativeLockFault::$record) {
+        NativeLockFault::$operations[] = [stream_get_meta_data($stream)['uri'], $operation];
+    }
     if ($operation !== LOCK_UN) {
         if (NativeLockFault::$record) {
             NativeLockFault::$attempts[] = stream_get_meta_data($stream)['uri'];
@@ -38,6 +50,14 @@ function flock($stream, int $operation, ?int &$wouldBlock = null): bool
 /** Fault boundary: change the real directory entry immediately before native open. */
 function fopen(string $filename, string $mode)
 {
+    if (NativeLockFault::$failOpen === $filename) {
+        NativeLockFault::$failOpen = null;
+        return false;
+    }
+    if (NativeLockFault::$warnOpen === $filename) {
+        NativeLockFault::$warnOpen = null;
+        return \fopen($filename . '/missing', 'rb');
+    }
     if (NativeLockFault::$replaceOnOpen === $filename) {
         NativeLockFault::$replaceOnOpen = null;
         if (!rename($filename, $filename . '.old') || file_put_contents($filename, 'replacement') !== 11) {
@@ -45,4 +65,47 @@ function fopen(string $filename, string $mode)
         }
     }
     return \fopen($filename, $mode);
+}
+
+/** Faults simulate native return contracts, not alternative lock implementations. */
+function fstat($stream): array|false
+{
+    if (NativeLockFault::$failStat) {
+        NativeLockFault::$failStat = false;
+        return false;
+    }
+    $stat = \fstat($stream);
+    if ($stat !== false && NativeLockFault::$zeroIdentity) {
+        NativeLockFault::$zeroIdentity = false;
+        $stat['ino'] = 0;
+    }
+    return $stat;
+}
+
+function stream_supports_lock($stream): bool
+{
+    if (NativeLockFault::$noLockSupport) {
+        NativeLockFault::$noLockSupport = false;
+        return false;
+    }
+    return \stream_supports_lock($stream);
+}
+
+function getmypid(): int|false
+{
+    if (NativeLockFault::$failPid) {
+        NativeLockFault::$failPid = false;
+        return false;
+    }
+    return \getmypid();
+}
+
+function fclose($stream): bool
+{
+    $closed = \fclose($stream);
+    if (NativeLockFault::$failClose) {
+        NativeLockFault::$failClose = false;
+        return false;
+    }
+    return $closed;
 }

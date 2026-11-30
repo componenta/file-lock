@@ -29,7 +29,7 @@ def run_contracts(work, timeout=12):
     env = dict(ENV, TMPDIR=str(work / "tmp"))
     (work / "tmp").mkdir(exist_ok=True)
     with subprocess.Popen(
-        [PHP, "tests/run.php"], cwd=work, env=env, text=True,
+        [PHP, "tests/run.php", "--fail-fast"], cwd=work, env=env, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
     ) as process:
         try:

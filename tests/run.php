@@ -16,6 +16,9 @@ foreach ($cases as $name => $case) {
     } catch (Throwable $error) {
         ++$failed;
         fwrite(STDERR, 'FAIL ' . $name . PHP_EOL . $error . PHP_EOL);
+        if (in_array('--fail-fast', $argv, true)) {
+            exit(1);
+        }
     }
 }
 printf("%d/%d contract scenarios passed.\n", count($cases) - $failed, count($cases));

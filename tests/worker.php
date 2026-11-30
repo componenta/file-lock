@@ -213,6 +213,123 @@ try {
             }
             $retry->release();
             break;
+        case 'blocking':
+            $kind = $argv[2];
+            $path = $argv[3];
+            $stream = $kind === 'stream' ? fopen($path, 'c+b') : null;
+            try {
+                if (file_put_contents($argv[4], 'ready') !== 5) {
+                    throw new RuntimeException('Cannot signal blocking attempt.');
+                }
+                $guard = match ($kind) {
+                    'path' => FileLock::acquire($path, LockMode::Exclusive),
+                    'stream' => \Componenta\Stdlib\ResourceFileLock::acquire($stream, LockMode::Exclusive),
+                    'set' => FileLockSet::acquire([$path], LockMode::Exclusive),
+                };
+                try {
+                    if (file_put_contents($argv[5], 'done') !== 4) {
+                        throw new RuntimeException('Cannot record acquired lock.');
+                    }
+                } finally {
+                    $guard->release();
+                }
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+            }
+            break;
+        case 'fault-native-contracts':
+            require __DIR__ . '/Support/NativeLockFault.php';
+            require_once __DIR__ . '/Support/Check.php';
+            $paths = [$argv[2], $argv[3]];
+            foreach ($paths as $path) {
+                file_put_contents($path, 'keep');
+            }
+            $path = realpath($paths[0]);
+            $stream = fopen($path, 'c+b');
+            $fault = \Componenta\Stdlib\Internal\NativeLockFault::class;
+            $check = \Componenta\FileLock\Tests\Check::class;
+            $fault::$record = true;
+            try {
+                foreach ([FileLock::class, \Componenta\Stdlib\ResourceFileLock::class, FileLockSet::class] as $class) {
+                    $input = match ($class) {
+                        FileLock::class => $path,
+                        FileLockSet::class => [$path],
+                        default => $stream,
+                    };
+                    foreach (['acquire', 'tryAcquire', 'acquireUntil'] as $method) {
+                        $fault::$operations = [];
+                        $args = [$input, LockMode::Exclusive];
+                        if ($method === 'acquireUntil') {
+                            $args[] = Deadline::after(1_000_000_000);
+                        }
+                        $guard = $class::$method(...$args);
+                        $guard->release();
+                        $check::same([LOCK_EX | ($method === 'acquire' ? 0 : LOCK_NB), LOCK_UN], array_column($fault::$operations, 1));
+                    }
+                }
+                $fault::$record = false;
+                foreach (['failStat', 'noLockSupport', 'failPid'] as $flag) {
+                    $fault::${$flag} = true;
+                    $check::throws(FileLockFailureException::class, static fn () => \Componenta\Stdlib\ResourceFileLock::tryAcquire($stream, LockMode::Exclusive));
+                    $check::same(false, $fault::${$flag});
+                    $check::same(true, is_resource($stream));
+                    $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
+                    $guard->release();
+                    $fault::${$flag} = true;
+                    $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+                    $check::same(false, $fault::${$flag});
+                    $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
+                    $guard->release();
+                }
+                $fault::$zeroIdentity = true;
+                $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+                $check::same(false, $fault::$zeroIdentity);
+                $fault::$failOpen = $path;
+                $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+                $check::same(null, $fault::$failOpen);
+                $fault::$warnOpen = $path;
+                $calls = 0;
+                set_error_handler(static function () use (&$calls): bool { ++$calls; return true; });
+                try {
+                    $failure = $check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+                    $check::same(true, $failure->getPrevious() instanceof ErrorException);
+                    $check::same(E_WARNING, $failure->getPrevious()->getSeverity());
+                    $check::same(0, $calls);
+                    trigger_error('caller handler probe', E_USER_WARNING);
+                    $check::same(1, $calls);
+                } finally {
+                    restore_error_handler();
+                }
+                $guard = FileLock::acquire($path, LockMode::Exclusive);
+                $fault::$failClose = true;
+                $check::throws(FileLockFailureException::class, static fn () => $guard->release());
+                $check::same(false, $guard->isHeld());
+                $guard->release();
+                $fault::$failAcquire = true;
+                $fault::$failClose = true;
+                $failure = $check::throws(\Componenta\Stdlib\Exception\FileLockCleanupException::class, static fn () => FileLock::acquire($path, LockMode::Exclusive));
+                $check::same(true, $failure->failure instanceof FileLockFailureException);
+                $check::same(true, $failure->cleanupFailure instanceof FileLockFailureException);
+                $check::same($failure->failure, $failure->getPrevious());
+                $check::same(false, $fault::$failAcquire);
+                $check::same(false, $fault::$failClose);
+                $fault::$record = true;
+                $fault::$operations = [];
+                $set = FileLockSet::acquire($paths, LockMode::Exclusive);
+                $set->release();
+                $acquired = array_column(array_slice($fault::$operations, 0, 2), 0);
+                $released = array_column(array_slice($fault::$operations, 2), 0);
+                $check::same(array_reverse($acquired), $released);
+                $fault::$record = false;
+                $check::same('keep', file_get_contents($path));
+                $guard = FileLock::tryAcquire($path, LockMode::Exclusive);
+                $guard->release();
+            } finally {
+                fclose($stream);
+            }
+            break;
         case 'fault-destruct':
             require __DIR__ . '/Support/NativeLockFault.php';
             $path = $argv[2];
