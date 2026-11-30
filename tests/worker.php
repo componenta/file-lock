@@ -213,6 +213,36 @@ try {
             }
             $retry->release();
             break;
+        case 'fault-destruct':
+            require __DIR__ . '/Support/NativeLockFault.php';
+            $path = $argv[2];
+            // Diagnostic for a process-lifetime registry, not a public API requirement.
+            $owners = new ReflectionProperty(\Componenta\Stdlib\FileLockGuard::class, 'owners');
+            $initialCount = count($owners->getValue());
+            for ($i = 0; $i < 128; ++$i) {
+                $stream = fopen($path, 'c+b');
+                $probe = fopen($path, 'c+b');
+                try {
+                    $guard = \Componenta\Stdlib\ResourceFileLock::acquire($stream, LockMode::Exclusive);
+                    \Componenta\Stdlib\Internal\NativeLockFault::$failUnlock = true;
+                    unset($guard);
+                    if (\Componenta\Stdlib\Internal\NativeLockFault::$failUnlock || !is_resource($stream)
+                        || flock($probe, LOCK_EX | LOCK_NB)) {
+                        throw new RuntimeException('Failed destructor unexpectedly changed borrowed lock state.');
+                    }
+                    if (!flock($stream, LOCK_UN) || !flock($probe, LOCK_EX | LOCK_NB)) {
+                        throw new RuntimeException('Caller cannot recover after failed destructor.');
+                    }
+                    flock($probe, LOCK_UN);
+                } finally {
+                    fclose($stream);
+                    fclose($probe);
+                }
+            }
+            if (count($owners->getValue()) !== $initialCount) {
+                throw new RuntimeException('Destroyed guards left stale ownership entries.');
+            }
+            break;
         case 'fault-unlock':
             require __DIR__ . '/Support/NativeLockFault.php';
             $stream = fopen($argv[2], 'c+b');

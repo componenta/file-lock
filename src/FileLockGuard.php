@@ -206,13 +206,19 @@ final class FileLockGuard
 
     public function __destruct()
     {
-        if (!isset($this->process) || getmypid() !== $this->process) {
+        if (!isset($this->process)) {
             return;
         }
         try {
-            $this->release();
+            if (getmypid() === $this->process) {
+                $this->release();
+            }
         } catch (\Throwable) {
             // Destructors cannot report cleanup errors safely.
+        } finally {
+            // Explicit release can be retried, but a destroyed guard cannot
+            // retain ownership or leave a dead weak reference in the registry.
+            $this->forget();
         }
     }
 }

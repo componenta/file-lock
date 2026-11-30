@@ -147,6 +147,17 @@ $cases = [
             }
         });
     },
+    'failed guard destruction does not leak ownership entries' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $child = new Child($dir, ['fault-destruct', $dir . '/lock']);
+            try {
+                $child->wait();
+                Check::same(true, is_file($dir . '/lock'));
+            } finally {
+                $child->kill();
+            }
+        });
+    },
     'unlock failure preserves borrowed ownership but closes owned descriptors' => static function (): void {
         Check::temp(static function (string $dir): void {
             $child = new Child($dir, ['fault-unlock', $dir . '/lock']);
