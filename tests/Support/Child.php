@@ -64,7 +64,7 @@ final class Child
             if ($code !== 0 && ($status['exitcode'] ?? -1) !== 0) {
                 throw new \RuntimeException('Child failed: ' . $this->output());
             }
-            if (file_get_contents($this->stderr) !== '') {
+            if (file_get_contents($this->stdout) !== '' || file_get_contents($this->stderr) !== '') {
                 throw new \RuntimeException('Child produced unexpected diagnostics: ' . $this->output());
             }
         }

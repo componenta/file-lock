@@ -104,6 +104,10 @@ switch ($argv[1]) {
         }
         NativeLockFault::$identities = array_fill_keys($paths, [1, 42]);
         Check::throws(InvalidArgumentException::class, static fn () => FileLockSet::tryAcquire($paths, LockMode::Exclusive));
+        NativeLockFault::$failClose = true;
+        $failure = Check::throws(FileLockCleanupException::class, static fn () => FileLockSet::tryAcquire($paths, LockMode::Exclusive));
+        Check::same(true, $failure->failure instanceof InvalidArgumentException);
+        Check::same(true, $failure->cleanupFailure instanceof FileLockFailureException);
         NativeLockFault::$identities = [];
         foreach ($paths as $path) {
             $available($path);
@@ -135,11 +139,31 @@ switch ($argv[1]) {
                 $available($path);
             }
             Check::same(null, FileLock::tryAcquire($paths[2], LockMode::Shared));
+            // A file opened but not attempted still needs explicit cleanup;
+            // a failure must not disappear into its best-effort destructor.
+            NativeLockFault::$failClosePath = $paths[3];
+            Check::throws(FileLockFailureException::class, static fn () => FileLockSet::tryAcquire($paths, LockMode::Exclusive));
+            Check::same(null, NativeLockFault::$failClosePath);
+            foreach ([$paths[0], $paths[1], $paths[3]] as $path) {
+                $available($path);
+            }
+            Check::same(null, FileLock::tryAcquire($paths[2], LockMode::Shared));
         } finally {
             NativeLockFault::$record = false;
             $owner->release();
         }
         $available($paths[2]);
+        // Destruction is best-effort release, not arbitrary descriptor order.
+        NativeLockFault::$operations = [];
+        NativeLockFault::$record = true;
+        $set = FileLockSet::acquire($paths, LockMode::Exclusive);
+        unset($set);
+        NativeLockFault::$record = false;
+        Check::same(array_map('basename', [...$paths, ...array_reverse($paths)]), array_map('basename', array_column(NativeLockFault::$operations, 0)));
+        Check::same([LOCK_EX, LOCK_EX, LOCK_EX, LOCK_EX, LOCK_UN, LOCK_UN, LOCK_UN, LOCK_UN], array_column(NativeLockFault::$operations, 1));
+        foreach ($paths as $path) {
+            $available($path);
+        }
         break;
 
     case 'audit-path-race':

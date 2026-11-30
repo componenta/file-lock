@@ -9,12 +9,53 @@ use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
 use Componenta\Stdlib\LockMode;
+use Componenta\Stdlib\ResourceFileLock;
 
 if (DIRECTORY_SEPARATOR !== '/') {
-    return [];
+    return [
+        'Windows directory separators cannot be mistaken for a lock basename' => static function (): void {
+            Check::temp(static function (string $dir): void {
+                Check::throws(InvalidArgumentException::class, static fn () => FileLock::tryAcquire($dir . '\\', LockMode::Exclusive));
+                $guard = FileLock::acquire($dir . '\\COM10.lock', LockMode::Exclusive);
+                try {
+                    Check::same(true, is_file($dir . '/COM10.lock'));
+                    Check::same(null, FileLock::tryAcquire($dir . '/COM10.lock', LockMode::Shared));
+                } finally {
+                    $guard->release();
+                }
+            });
+        },
+    ];
 }
 
 return [
+    'POSIX regular files with execute permission remain valid lock targets' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $nested = $dir . '/nested';
+            mkdir($nested, 0700);
+            $path = $nested . '/lock';
+            file_put_contents($path, 'keep');
+            chmod($nested, 0701);
+            chmod($path, 0601);
+            try {
+                $guard = FileLock::acquire($path, LockMode::Exclusive);
+                $stream = fopen($path, 'r+b');
+                try {
+                    Check::same(null, ResourceFileLock::tryAcquire($stream, LockMode::Shared));
+                    $guard->release();
+                    $borrowed = ResourceFileLock::acquire($stream, LockMode::Shared);
+                    $borrowed->release();
+                    Check::same('keep', file_get_contents($path));
+                } finally {
+                    $guard->release();
+                    fclose($stream);
+                }
+            } finally {
+                unlink($path);
+                rmdir($nested);
+            }
+        });
+    },
     'directory alias changes made by another process do not reuse stale lock paths' => static function (): void {
         Check::temp(static function (string $dir): void {
             $old = $dir . '/old';

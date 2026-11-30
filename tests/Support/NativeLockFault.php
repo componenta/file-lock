@@ -22,6 +22,7 @@ final class NativeLockFault
     public static bool $noLockSupport = false;
     public static bool $failPid = false;
     public static bool $failClose = false;
+    public static ?string $failClosePath = null;
     public static int $zeroIdentityReads = 0;
     public static int $zeroNamedIdentityReads = 0;
     /** @var list<string> */
@@ -137,7 +138,12 @@ function getmypid(): int|false
 
 function fclose($stream): bool
 {
+    $path = stream_get_meta_data($stream)['uri'];
     $closed = \fclose($stream);
+    if (NativeLockFault::$failClosePath === $path) {
+        NativeLockFault::$failClosePath = null;
+        return false;
+    }
     if (NativeLockFault::$failClose) {
         NativeLockFault::$failClose = false;
         return false;
