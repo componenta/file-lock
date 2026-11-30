@@ -7,6 +7,7 @@ use Componenta\FileLock\Tests\Child;
 
 $cases = [];
 foreach ([
+    'audit-special-replacement' => ['a substituted FIFO is rejected as an infrastructure failure', ['lock' => 'new', 'lock.old' => 'keep']],
     'audit-preflight' => ['an owned path changed before flock is rejected without a native attempt', ['lock' => 'new', 'lock.old' => 'keep']],
     'audit-open-verification' => ['opening an owned file rejects a replaced entry and closes its handle', ['lock' => 'new', 'lock.old' => 'keep']],
     'audit-descriptor-destruction' => ['owned file destruction invalidates a retained descriptor alias', ['lock' => 'keep']],
@@ -21,6 +22,9 @@ foreach ([
     'audit-set-rollback' => ['busy lock set stops and unwinds acquired members in reverse order', ['a' => 'keep', 'b' => 'keep', 'c' => 'keep', 'd' => 'keep']],
     'audit-path-race' => ['path replacement during successful and busy native attempts is rejected', ['free' => 'new', 'free.old' => 'keep', 'busy' => 'new', 'busy.old' => 'keep']],
 ] as $command => [$name, $expected]) {
+    if ($command === 'audit-special-replacement' && (DIRECTORY_SEPARATOR !== '/' || !function_exists('posix_mkfifo'))) {
+        continue;
+    }
     if (in_array($command, ['audit-path-race', 'audit-hardlink-race', 'audit-file-metadata', 'audit-preflight', 'audit-open-verification', 'audit-named-retry'], true) && DIRECTORY_SEPARATOR !== '/') {
         continue;
     }

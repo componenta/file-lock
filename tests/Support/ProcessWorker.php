@@ -21,6 +21,35 @@ if ($argv[1] === 'exec-locked') {
     throw new RuntimeException('Cannot exec the lock-holder process.');
 }
 
+if ($argv[1] === 'fork-released') {
+    $path = $argv[2] . '/a';
+    $released = FileLock::acquire($path, LockMode::Exclusive);
+    $released->release();
+    $owner = FileLock::acquire($path, LockMode::Exclusive);
+    try {
+        $pid = pcntl_fork();
+        if ($pid === -1) {
+            throw new RuntimeException('Cannot fork.');
+        }
+        if ($pid === 0) {
+            $released->release();
+            Check::same(false, $released->isHeld());
+            Check::same(null, FileLock::tryAcquire($path, LockMode::Shared));
+            exit(0);
+        }
+        Check::same($pid, pcntl_waitpid($pid, $status));
+        Check::same(true, pcntl_wifexited($status));
+        Check::same(0, pcntl_wexitstatus($status));
+        Check::same(null, FileLock::tryAcquire($path, LockMode::Shared));
+    } finally {
+        // A forked child must never explicitly release the parent's live lock.
+        if ($owner->isHeld()) {
+            $owner->release();
+        }
+    }
+    return;
+}
+
 $parent = getmypid();
 $forkAndJoin = static function (): void {
     $pid = pcntl_fork();

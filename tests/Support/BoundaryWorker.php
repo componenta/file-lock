@@ -48,6 +48,27 @@ $replaceEntry = static function (string $path): void {
 };
 
 switch ($argv[1]) {
+    case 'audit-special-replacement':
+        $path = $make('lock');
+        NativeLockFault::$afterLstat = static function () use ($path): void {
+            Check::same(true, rename($path, $path . '.old'));
+            Check::same(true, posix_mkfifo($path, 0600));
+        };
+        try {
+            $failure = Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+            // The named stat saw a regular file, but the opened descriptor
+            // belongs to a FIFO. Report the native boundary error with its cause.
+            Check::same(true, $failure->getPrevious() instanceof InvalidArgumentException);
+            clearstatcache(true, $path);
+            Check::same('fifo', filetype($path));
+        } finally {
+            unlink($path);
+        }
+        Check::same(3, file_put_contents($path, 'new'));
+        $available($path);
+        $available($path . '.old');
+        break;
+
     case 'audit-preflight':
         $path = $make('lock');
         $owner = FileLock::acquire($path, LockMode::Exclusive);

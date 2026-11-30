@@ -11,6 +11,19 @@ use Componenta\Stdlib\LockMode;
 
 $cases = [];
 if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {
+    $cases['already released guards remain idempotent after fork'] = static function (): void {
+        Check::temp(static function (string $dir): void {
+            $child = new Child($dir, ['fork-released', $dir]);
+            try {
+                $child->wait();
+                $probe = FileLock::tryAcquire($dir . '/a', LockMode::Exclusive);
+                Check::same(true, $probe instanceof FileLockGuard);
+                $probe->release();
+            } finally {
+                $child->kill();
+            }
+        });
+    };
     foreach (['fork-clock', 'fork-sleeper', 'fork-set-clock'] as $command) {
         $cases['process ownership rejects ' . $command . ' during acquisition'] = static function () use ($command): void {
             Check::temp(static function (string $dir) use ($command): void {

@@ -29,6 +29,9 @@ if (DIRECTORY_SEPARATOR !== '/') {
 }
 
 return [
+    'POSIX normalized lock paths at the root have one leading separator' => static function (): void {
+        Check::same('/componenta-file-lock-check', \Componenta\Stdlib\Internal\LocalLockFile::normalize('/componenta-file-lock-check'));
+    },
     'POSIX regular files with execute permission remain valid lock targets' => static function (): void {
         Check::temp(static function (string $dir): void {
             $nested = $dir . '/nested';
