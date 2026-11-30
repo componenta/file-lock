@@ -33,6 +33,45 @@ $available = static function (string $path): void {
 };
 
 switch ($argv[1]) {
+    case 'audit-named-identity':
+        $path = $make('lock');
+        NativeLockFault::$zeroNamedIdentityReads = 1;
+        $available($path);
+        Check::same(0, NativeLockFault::$zeroNamedIdentityReads);
+        NativeLockFault::$zeroNamedIdentityReads = 2;
+        Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+        Check::same(0, NativeLockFault::$zeroNamedIdentityReads);
+        $available($path);
+        foreach ([1, 2] as $reads) {
+            NativeLockFault::$afterAttempt = static function () use ($reads): void {
+                NativeLockFault::$zeroNamedIdentityReads = $reads;
+            };
+            if ($reads === 1) {
+                $available($path);
+            } else {
+                Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+            }
+            Check::same(0, NativeLockFault::$zeroNamedIdentityReads);
+            $available($path);
+        }
+        break;
+
+    case 'audit-hardlink-race':
+        $path = $make('lock');
+        $alias = $path . '.alias';
+        NativeLockFault::$afterAttempt = static function () use ($path, $alias): void {
+            Check::same(true, link($path, $alias));
+        };
+        try {
+            Check::throws(FileLockFailureException::class, static fn () => FileLock::tryAcquire($path, LockMode::Exclusive));
+        } finally {
+            if (is_file($alias)) {
+                unlink($alias);
+            }
+        }
+        $available($path);
+        break;
+
     case 'audit-cleanup-chain':
         $path = $make('lock');
         foreach (['failStat', 'failPid'] as $fault) {

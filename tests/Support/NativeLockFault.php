@@ -23,6 +23,7 @@ final class NativeLockFault
     public static bool $failPid = false;
     public static bool $failClose = false;
     public static int $zeroIdentityReads = 0;
+    public static int $zeroNamedIdentityReads = 0;
     /** @var list<string> */
     public static array $attempts = [];
 }
@@ -93,7 +94,12 @@ function fstat($stream): array|false
 
 function lstat(string $path): array|false
 {
-    return lockAuditIdentity(\lstat($path), $path);
+    $stat = \lstat($path);
+    if ($stat !== false && NativeLockFault::$zeroNamedIdentityReads > 0) {
+        --NativeLockFault::$zeroNamedIdentityReads;
+        $stat['ino'] = 0;
+    }
+    return lockAuditIdentity($stat, $path);
 }
 
 function lockAuditIdentity(array|false $stat, string $path): array|false

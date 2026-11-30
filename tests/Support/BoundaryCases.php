@@ -7,12 +7,14 @@ use Componenta\FileLock\Tests\Child;
 
 $cases = [];
 foreach ([
+    'audit-named-identity' => ['named file identity can recover only from a new valid stat', ['lock' => 'keep']],
+    'audit-hardlink-race' => ['a hard link added during acquisition invalidates the owned lock', ['lock' => 'keep']],
     'audit-cleanup-chain' => ['acquisition and cleanup errors retain both causes', ['lock' => 'keep']],
     'audit-set-identities' => ['lock-set identity distinguishes device and inode pairs', ['first' => 'keep', 'second' => 'keep']],
     'audit-set-rollback' => ['busy lock set stops and unwinds acquired members in reverse order', ['a' => 'keep', 'b' => 'keep', 'c' => 'keep', 'd' => 'keep']],
     'audit-path-race' => ['path replacement during successful and busy native attempts is rejected', ['free' => 'new', 'free.old' => 'keep', 'busy' => 'new', 'busy.old' => 'keep']],
 ] as $command => [$name, $expected]) {
-    if ($command === 'audit-path-race' && DIRECTORY_SEPARATOR !== '/') {
+    if (in_array($command, ['audit-path-race', 'audit-hardlink-race'], true) && DIRECTORY_SEPARATOR !== '/') {
         continue;
     }
     $cases[$name] = static function () use ($command, $expected): void {

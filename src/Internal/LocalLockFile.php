@@ -171,7 +171,19 @@ final class LocalLockFile
     {
         return FileLockNative::call(static function () use ($path) {
             clearstatcache(true, $path);
-            return lstat($path);
+            $stat = lstat($path);
+            if ($stat === false || $stat['ino'] !== 0) {
+                return $stat;
+            }
+            // Missing identity is not evidence that the file is absent. Retry
+            // once, but never turn an unidentifiable existing file into a create.
+            self::assertRegular($stat);
+            clearstatcache(true, $path);
+            $stat = lstat($path);
+            if ($stat === false || $stat['ino'] === 0) {
+                throw new FileLockFailureException('Cannot establish named lock file identity.');
+            }
+            return $stat;
         }, 'Cannot inspect named lock file.', quiet: true);
     }
 
