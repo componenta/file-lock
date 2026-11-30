@@ -92,6 +92,43 @@ try {
                 $guard->release();
             }
             break;
+        case 'fault-unlock':
+            require __DIR__ . '/Support/NativeLockFault.php';
+            $stream = fopen($argv[2], 'c+b');
+            $probe = fopen($argv[2], 'c+b');
+            try {
+                $guard = \Componenta\Stdlib\ResourceFileLock::acquire($stream, LockMode::Exclusive);
+                \Componenta\Stdlib\Internal\NativeLockFault::$failUnlock = true;
+                try {
+                    $guard->release();
+                    throw new RuntimeException('Borrowed unlock failure was not reported.');
+                } catch (FileLockFailureException) {
+                }
+                if (!$guard->isHeld() || !is_resource($stream) || flock($probe, LOCK_EX | LOCK_NB)) {
+                    throw new RuntimeException('Failed borrowed unlock lost ownership.');
+                }
+                $guard->release();
+                if ($guard->isHeld() || !is_resource($stream) || !flock($probe, LOCK_EX | LOCK_NB)) {
+                    throw new RuntimeException('Borrowed release retry did not work.');
+                }
+                flock($probe, LOCK_UN);
+            } finally {
+                fclose($stream);
+                fclose($probe);
+            }
+            $guard = FileLock::acquire($argv[2], LockMode::Exclusive);
+            \Componenta\Stdlib\Internal\NativeLockFault::$failUnlock = true;
+            try {
+                $guard->release();
+                throw new RuntimeException('Owned unlock failure was not reported.');
+            } catch (FileLockFailureException) {
+            }
+            $retry = FileLock::tryAcquire($argv[2], LockMode::Exclusive);
+            if ($guard->isHeld() || $retry === null) {
+                throw new RuntimeException('Owned descriptor was not closed on unlock failure.');
+            }
+            $retry->release();
+            break;
         case 'disabled-close':
             try {
                 FileLock::tryAcquire($argv[2], LockMode::Exclusive);
