@@ -354,8 +354,22 @@ $cases = [
             }
         });
     },
+    'Windows lock paths reject device namespaces and ambiguous drive-relative names' => static function (): void {
+        foreach (['//./C:/dir/lock', '//?/C:/dir/lock', '\\\\?\\UNC\\server\\share\\lock',
+            '\\\\.\\C:\\dir\\lock', 'C:lock', 'd:dir/lock', 'Z:'] as $path) {
+            Check::throws(InvalidArgumentException::class, static fn () =>
+                \Componenta\Stdlib\Internal\WindowsLockName::validatePath($path));
+            if (DIRECTORY_SEPARATOR === '\\') {
+                Check::throws(InvalidArgumentException::class, static fn () =>
+                    FileLock::tryAcquire($path, LockMode::Exclusive));
+            }
+        }
+        foreach (['C:/dir/lock', 'D:\\dir\\lock', 'relative/lock', '//server/share/lock'] as $path) {
+            \Componenta\Stdlib\Internal\WindowsLockName::validatePath($path);
+        }
+    },
     'Windows lock names reject reserved devices and accept ordinary names' => static function (): void {
-        foreach (['CON', 'nul.txt', 'COM1', 'LPT9.txt', 'COM¹', 'com².log', 'LPT³', "LPT\xB9", 'CONIN$', 'CONOUT$.txt', 'a:b', 'a*', 'a?', 'a|b', 'a.', 'a ', "a\x01"] as $name) {
+        foreach (['CON', 'nul.txt', 'COM1', 'LPT9.txt', 'COM¹', 'com².log', 'LPT³', "LPT\xB9", 'CONIN$', 'CONOUT$.txt', 'CON .txt', 'nul  .log', 'COM1 .lock', 'LPT² ..log', 'a:b', 'a*', 'a?', 'a|b', 'a.', 'a ', "a\x01"] as $name) {
             Check::throws(InvalidArgumentException::class, static fn () => \Componenta\Stdlib\Internal\WindowsLockName::validate($name));
         }
         foreach (['COM10', 'LPT10', 'my-NUL.txt', 'CONSOLE', '.lock', 'COM¹-extra', 'fíle.lock'] as $name) {
@@ -363,7 +377,7 @@ $cases = [
         }
         if (DIRECTORY_SEPARATOR === '\\') {
             Check::temp(static function (string $dir): void {
-                foreach (['COM¹', 'nul.txt', 'a.'] as $name) {
+                foreach (['COM¹', 'nul.txt', 'CON .txt', 'COM1 .lock', 'a.'] as $name) {
                     Check::throws(InvalidArgumentException::class, static fn () => FileLock::tryAcquire($dir . '/' . $name, LockMode::Exclusive));
                 }
                 $guard = FileLock::acquire($dir . '/my-NUL.txt', LockMode::Exclusive);

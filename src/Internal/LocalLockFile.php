@@ -30,6 +30,7 @@ final class LocalLockFile
             throw new \InvalidArgumentException('Invalid lock-file name.');
         }
         if (DIRECTORY_SEPARATOR === '\\') {
+            WindowsLockName::validatePath($path);
             WindowsLockName::validate($name);
         }
 

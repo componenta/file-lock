@@ -51,3 +51,5 @@ Run `composer mutation` on Linux with Python 3 and Xdebug. Infection enumerates 
 CI enforces a minimum of 90% for merged process line coverage and the strict cross-platform mutation score, using exact counts rather than rounded percentages. The complete denominator remains intact. See the [2026-11-30 mutation audit](docs/mutation-audit-2026-11-30.md) for the residual-mutation review.
 
 This package deliberately does not depend on file readers, file writers, Session, HTTP middleware, DI or Symfony Lock.
+
+On Windows, use ordinary local or UNC paths. Device namespace prefixes and drive-relative names are rejected before directory resolution. Reserved device basenames are rejected even with spaces or dots preceding a filename extension, matching FileWriter's ordinary-file policy.
