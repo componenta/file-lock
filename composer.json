@@ -5,7 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "componenta/clock": "dev-refactor/monotonic-standalone-clock-2026-11-29"
+        "componenta/clock": "^2.0"
     },
     "repositories": [
         {
