@@ -53,3 +53,7 @@ CI enforces a minimum of 90% for merged process line coverage and the strict cro
 This package deliberately does not depend on file readers, file writers, Session, HTTP middleware, DI or Symfony Lock.
 
 On Windows, use ordinary local or UNC paths. Device namespace prefixes and drive-relative names are rejected before directory resolution. Reserved device basenames are rejected even with spaces or dots preceding a filename extension, matching FileWriter's ordinary-file policy.
+
+### Mixed native identity representations
+
+The common identity order of `FileLockSet` requires all participants to observe the same stable device/inode identifiers and their integer representations. Do not mix 32-bit and 64-bit PHP workers on the same lock set when native identifiers may be truncated or represented differently. A truncated nonzero identifier can change the lexical ordering even when a single-file lock remains valid. Use a homogeneous runtime/identity representation, or a separately agreed application-level acquisition order for individual stable locks. The library cannot reconstruct unreported identifier bits or guarantee deadlock-free set acquisition across incompatible identity representations.
