@@ -7,12 +7,6 @@
         "php": "^8.4",
         "componenta/clock": "^2.0"
     },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/componenta/clock.git"
-        }
-    ],
     "require-dev": {
         "infection/infection": "^0.35.14",
         "pestphp/pest": "^4.0",
