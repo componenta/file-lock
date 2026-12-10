@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\FileLock\Tests;
 
+require_once __DIR__ . '/Check.php';
+
 /** Bounded child-process harness. File barriers also work on Windows. */
 final class Child
 {
@@ -64,9 +66,13 @@ final class Child
             if ($code !== 0 && ($status['exitcode'] ?? -1) !== 0) {
                 throw new \RuntimeException('Child failed: ' . $this->output());
             }
-            if (file_get_contents($this->stdout) !== $expectedOutput || file_get_contents($this->stderr) !== '') {
+            $stderr = file_get_contents($this->stderr);
+            if ($stderr !== '') {
                 throw new \RuntimeException('Child produced unexpected diagnostics: ' . $this->output());
             }
+            // Compare the actual child output, including empty output, in
+            // both the portable runner and PHPUnit/Pest.
+            Check::same($expectedOutput, file_get_contents($this->stdout));
         }
     }
 
