@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use Componenta\Stdlib\FileLockManager;
+use Componenta\Clock\ManualMonotonicClock;
+use Componenta\Clock\SleeperInterface;
+use Componenta\Lock\LockInterface;
 use Componenta\Lock\LockManagerInterface;
 use Componenta\Lock\LockMode;
 use Componenta\Lock\LockException;
@@ -123,15 +126,22 @@ return [
     'bounded waiting composes with the file manager and preserves the grant' => static function (Closure $same, string $directory): void {
         $manager = new FileLockManager($directory);
         $first = $manager->tryAcquire('key');
-        $now = 0;
-        $waiter = new LockWaiter(2, static function () use (&$now): int { return $now; }, static function (int $ns) use (&$now, $first): void {
-            $now += $ns;
-            $first->release();
-        });
+        $clock = new ManualMonotonicClock();
+        $sleeper = new class($clock, $first) implements SleeperInterface {
+            public function __construct(private ManualMonotonicClock $clock, private LockInterface $first) {}
+            public function sleepMicroseconds(int $microseconds): void
+            {
+                $this->clock->advance($microseconds * 1000);
+                if (!$this->first->release()) {
+                    throw new RuntimeException('Unexpected ownership loss during polling.');
+                }
+            }
+        };
+        $waiter = new LockWaiter(2, $clock, $sleeper);
         $same(null, $waiter->acquireWithin($manager, 'key', 0));
         $second = $waiter->acquireWithin($manager, 'key', 10, LockMode::Shared);
         $same(true, $second !== null);
-        $same(2_000_000, $now);
+        $same(2_000_000, $clock->nowNanoseconds());
         $same(LockMode::Shared, $second->mode);
         $same(true, $second->release());
     },
