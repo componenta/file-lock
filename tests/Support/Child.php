@@ -15,13 +15,13 @@ final class Child
     /** @param list<string> $arguments
      * @param list<string> $phpOptions
      */
-    public function __construct(string $directory, array $arguments, array $phpOptions = [])
+    public function __construct(string $directory, array $arguments, array $phpOptions = [], ?string $worker = null)
     {
         $base = $directory . '/child-' . bin2hex(random_bytes(8));
         $this->stdout = $base . '.out';
         $this->stderr = $base . '.err';
         $this->process = proc_open(
-            [PHP_BINARY, ...$phpOptions, dirname(__DIR__) . '/worker.php', ...$arguments],
+            [PHP_BINARY, ...$phpOptions, ($worker ?? dirname(__DIR__) . '/worker.php'), ...$arguments],
             [0 => ['pipe', 'r'], 1 => ['file', $this->stdout, 'w'], 2 => ['file', $this->stderr, 'w']],
             $pipes,
             options: ['bypass_shell' => true],
@@ -47,7 +47,7 @@ final class Child
         });
     }
 
-    public function wait(bool $success = true): void
+    public function wait(bool $success = true, string $expectedOutput = ''): void
     {
         if (!is_resource($this->process)) {
             throw new \LogicException('Child already closed.');
@@ -64,7 +64,7 @@ final class Child
             if ($code !== 0 && ($status['exitcode'] ?? -1) !== 0) {
                 throw new \RuntimeException('Child failed: ' . $this->output());
             }
-            if (file_get_contents($this->stdout) !== '' || file_get_contents($this->stderr) !== '') {
+            if (file_get_contents($this->stdout) !== $expectedOutput || file_get_contents($this->stderr) !== '') {
                 throw new \RuntimeException('Child produced unexpected diagnostics: ' . $this->output());
             }
         }

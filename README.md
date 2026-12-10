@@ -15,6 +15,7 @@ File-specific types are in `Componenta\Stdlib`. Import the sole mode enum from `
 | `FileLock` | Open/create a separate stable lock file without truncating it; own its descriptor. |
 | `FileLockGuard` | Single acquired lock; explicit idempotent release after successful release. |
 | `FileLockSet` | All-or-nothing acquisition of a list of stable lock files in a consistent device/inode order. |
+| `FileLockManager` | Keyed local locks implementing `Componenta\Lock\LockManagerInterface`; delegates to FileLock. |
 
 Each acquisition facade offers:
 
@@ -27,6 +28,38 @@ Each acquisition facade offers:
 For a single lock, the result is `FileLockGuard`; for a list of paths, it is `FileLockSet`. A deadline must still be live when a native attempt starts. Use `tryAcquire()` for an immediate attempt, including a zero waiting budget. An attempt begun before expiry may finish later: this is not a hard real-time deadline or a filesystem I/O timeout. Waiting polls only on contention and sleeps at most about one millisecond between attempts (rounding fractional microseconds upward, with a minimum positive sleep of one microsecond); the optional sleeper is primarily for testing and application waiting policies.
 
 Call `release()` in a `finally` block. Destruction is best-effort fallback and does not report cleanup failures. `FileLockGuard::isHeld()` reports logical ownership of a still-open stream in the original process, not an independent kernel query. Guards and sets cannot be cloned or serialized.
+
+## Keyed resource locks
+
+```php
+use Componenta\Stdlib\FileLockManager;
+use Componenta\Lock\LockMode;
+use Componenta\Lock\LockWaiter;
+
+$manager = new FileLockManager('/var/lib/my-app/locks');
+$lock = (new LockWaiter())->acquireWithin($manager, 'order:42', 200, LockMode::Exclusive);
+if ($lock !== null) {
+    try {
+        // Cooperating local processes use the same directory and key.
+    } finally {
+        $lock->release();
+    }
+}
+```
+
+`tryAcquire()` also performs a single immediate attempt. Both shared and exclusive modes are supported. The manager implements neither the lease nor fencing interfaces: `flock()` has no TTL or fencing sequence. The optional `LockWaiter` is the core's existing polling policy, not an I/O timeout.
+
+### Coordination domain
+
+- The directory must already exist, be application-private and trusted, and reside on a filesystem with suitable native whole-file locking and usable file identity. Its canonical absolute path is resolved when the manager is created (a later change of working directory has no effect).
+- Every cooperating process must use the same directory and key mapping. Keys obey the core's byte-level policy (1–512 bytes, no ASCII controls), and are not interpreted as paths. A key maps to the filename `componenta-lock-v1-` followed by lowercase SHA-256 of its exact bytes and `.lock`. This portable mapping assumes no SHA-256 collision. The digest is not a confidentiality or authorization mechanism.
+- The manager delegates descriptor ownership, file identity verification, locking and cleanup to the same native FileLock implementation in this package. Existing lock files are not truncated or deleted. Do not write application data into lock files, rename, delete, rotate or replace the lock directory or its contents while any participant might use them. Directory replacement by an external actor is outside the guarantees. Lock-file count grows with the distinct key set; do not admit an unbounded attacker-controlled key space. Plan directory maintenance only while all participants and inherited descriptors are quiescent.
+- Native advisory `flock()` is not a security boundary or a distributed lease. It is not guaranteed on arbitrary shared/network filesystems, threaded SAPIs or filesystems without stable identity. The same native constraints described below apply.
+- An owned handle must be released explicitly. Dropping it delegates best-effort cleanup to the native guard. `isHeld()` is a logical snapshot. A handle cannot be cloned, serialized or used in a forked child; an independent manager may acquire through a newly opened descriptor. Inherited open descriptors can still retain kernel ownership; never fork while relying on the child to release the parent's lock. Async signal-handler interference is outside the supported execution model.
+
+### Manager errors
+
+`null` means confirmed contention only. Invalid key syntax raises `InvalidArgumentException`. Directory or native acquisition failures raise `LockException` with the original cause when available. A native composite cleanup failure during acquisition raises `IndeterminateLockException`. Successful explicit release returns `true`; later calls return `false` without affecting a new owner. Any release failure is conservatively indeterminate. That handle will continue to throw `IndeterminateLockException` for ownership inspection and release, rather than reporting false ownership loss; native cleanup already attempted to close the descriptor. Reconcile uncertain outcomes at the application boundary.
 
 ## Ownership and filesystem constraints
 
@@ -50,7 +83,7 @@ Run `composer mutation` on Linux with Python 3 and Xdebug. Infection enumerates 
 
 CI enforces a minimum of 90% for merged process line coverage and the strict cross-platform mutation score, using exact counts rather than rounded percentages. The complete denominator remains intact. See the [2026-11-30 mutation audit](docs/mutation-audit-2026-11-30.md) for the residual-mutation review.
 
-This package deliberately does not depend on file readers, file writers, Session, HTTP middleware, DI or Symfony Lock.
+This package deliberately does not depend on file readers, file writers, Session, HTTP middleware, DI or Symfony Lock. The former staged `lock-file` module is consolidated here; there is no separate keyed-file adapter package or compatibility alias.
 
 On Windows, use ordinary local or UNC paths. Device namespace prefixes and drive-relative names are rejected before directory resolution. Reserved device basenames are rejected even with spaces or dots preceding a filename extension, matching FileWriter's ordinary-file policy.
 
