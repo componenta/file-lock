@@ -4,8 +4,9 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "php": "^8.4",
-        "componenta/clock": "^2.0"
+        "componenta/clock": "^2.0",
+        "componenta/lock": "^1.0",
+        "php": "^8.4"
     },
     "require-dev": {
         "infection/infection": "^0.35.14",

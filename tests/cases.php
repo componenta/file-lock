@@ -24,6 +24,27 @@ require_once __DIR__ . '/Support/Child.php';
 require_once __DIR__ . '/Support/RejectableWrapper.php';
 
 $cases = [
+    'native file locks accept the shared core lock mode directly' => static function (): void {
+        Check::temp(static function (string $dir): void {
+            $path = $dir . '/lock';
+            $owner = FileLock::acquire($path, \Componenta\Lock\LockMode::Shared);
+            try {
+                Check::same(true, $owner->isHeld());
+                $reader = FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Shared);
+                Check::same(true, $reader instanceof FileLockGuard);
+                try {
+                    Check::same(null, FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Exclusive));
+                } finally {
+                    $reader->release();
+                }
+            } finally {
+                $owner->release();
+            }
+            $writer = FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Exclusive);
+            Check::same(true, $writer instanceof FileLockGuard);
+            $writer->release();
+        });
+    },
     'test fixture cleanup preserves the original assertion and removes nested files' => static function (): void {
         Check::temp(static function (string $outside): void {
             $target = $outside . '/keep';
