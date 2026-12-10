@@ -8,7 +8,7 @@ use Componenta\Stdlib\Exception\FileLockFailureException;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\ResourceFileLock;
 
 if (DIRECTORY_SEPARATOR !== '/') {

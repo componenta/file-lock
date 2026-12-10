@@ -16,7 +16,7 @@ use Componenta\Stdlib\Exception\FileLockTimeoutException;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\ResourceFileLock;
 
 require_once __DIR__ . '/Support/Check.php';
@@ -27,20 +27,20 @@ $cases = [
     'native file locks accept the shared core lock mode directly' => static function (): void {
         Check::temp(static function (string $dir): void {
             $path = $dir . '/lock';
-            $owner = FileLock::acquire($path, \Componenta\Lock\LockMode::Shared);
+            $owner = FileLock::acquire($path, LockMode::Shared);
             try {
                 Check::same(true, $owner->isHeld());
-                $reader = FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Shared);
+                $reader = FileLock::tryAcquire($path, LockMode::Shared);
                 Check::same(true, $reader instanceof FileLockGuard);
                 try {
-                    Check::same(null, FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Exclusive));
+                    Check::same(null, FileLock::tryAcquire($path, LockMode::Exclusive));
                 } finally {
                     $reader->release();
                 }
             } finally {
                 $owner->release();
             }
-            $writer = FileLock::tryAcquire($path, \Componenta\Lock\LockMode::Exclusive);
+            $writer = FileLock::tryAcquire($path, LockMode::Exclusive);
             Check::same(true, $writer instanceof FileLockGuard);
             $writer->release();
         });

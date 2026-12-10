@@ -9,7 +9,7 @@ use Componenta\FileLock\Tests\Check;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\ResourceFileLock;
 
 require_once __DIR__ . '/Check.php';

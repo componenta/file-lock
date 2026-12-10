@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Stdlib\Internal;
 
 use Componenta\Stdlib\Exception\FileLockFailureException;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 
 /** @internal Native calls only; never execute application callbacks in this warning scope. */
 final class FileLockNative

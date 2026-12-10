@@ -7,7 +7,7 @@ use Componenta\FileLock\Tests\Child;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockGuard;
 use Componenta\Stdlib\FileLockSet;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 
 $cases = [];
 if (function_exists('pcntl_fork') && function_exists('pcntl_waitpid')) {

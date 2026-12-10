@@ -11,7 +11,7 @@ use Componenta\Stdlib\FileLockSet;
 use Componenta\Stdlib\Internal\NativeLockFault;
 use Componenta\Stdlib\Internal\LocalLockFile;
 use Componenta\Stdlib\ResourceFileLock;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 
 require_once __DIR__ . '/Check.php';
 require __DIR__ . '/NativeLockFault.php';

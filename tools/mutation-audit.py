@@ -24,7 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 REPORT = ROOT / ".mutation"
 PHP = os.environ.get("PHP_BINARY", "php")
 CLOCK = ROOT / "vendor/componenta/clock/src"
-ENV = dict(os.environ, XDEBUG_MODE="off", COMPONENTA_CLOCK_SRC=str(CLOCK))
+LOCK = ROOT / "vendor/componenta/lock/src"
+ENV = dict(os.environ, XDEBUG_MODE="off", COMPONENTA_CLOCK_SRC=str(CLOCK), COMPONENTA_LOCK_SRC=str(LOCK))
 SUMMARY = re.compile(r"^(\d+)/(\d+) contract scenarios passed\.$", re.M)
 
 
@@ -111,9 +112,9 @@ def evaluate(record, expected, relative=None):
 
 def manifest():
     # Ignore line-ending differences introduced by Git checkout, but verify all
-    # PHP source, contract fixtures and the actual Clock dependency.
+    # PHP source, contract fixtures and actual Clock and Lock dependencies.
     result = {}
-    for prefix, root in (("src", ROOT / "src"), ("tests", ROOT / "tests"), ("clock", CLOCK)):
+    for prefix, root in (("src", ROOT / "src"), ("tests", ROOT / "tests"), ("clock", CLOCK), ("lock", LOCK)):
         for path in sorted(root.rglob("*.php")):
             key = prefix + "/" + path.relative_to(root).as_posix()
             result[key] = hashlib.sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
@@ -168,7 +169,7 @@ def recheck():
     linux = json.loads((REPORT / "results.json").read_text(encoding="utf-8"))
     records = generated_records()
     if linux["manifest"] != manifest():
-        raise SystemExit("Source, contracts or Clock dependency differs from the Linux mutation run.")
+        raise SystemExit("Source, contracts, Clock or Lock dependency differs from the Linux mutation run.")
     by_id = {r["id"]: r for r in linux["results"]}
     if len(by_id) != len(linux["results"]) or set(by_id) != {r["id"] for r in records}:
         raise SystemExit("Incomplete or duplicate Linux mutation results.")
@@ -198,7 +199,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recheck", action="store_true", help="Re-evaluate Linux survivors on Windows.")
     args = parser.parse_args()
-    if not CLOCK.is_dir():
+    if not CLOCK.is_dir() or not LOCK.is_dir():
         raise SystemExit("Install Composer dependencies before mutation auditing.")
     if args.recheck:
         if os.name != "nt":

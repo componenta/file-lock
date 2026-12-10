@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
+use Componenta\Lock\LockMode;
 use Componenta\Clock\Deadline;
 use Componenta\Clock\SleeperInterface;
 

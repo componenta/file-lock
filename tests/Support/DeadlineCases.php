@@ -9,7 +9,7 @@ use Componenta\FileLock\Tests\Check;
 use Componenta\Stdlib\Exception\FileLockFailureException;
 use Componenta\Stdlib\Exception\FileLockTimeoutException;
 use Componenta\Stdlib\FileLock;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\ResourceFileLock;
 
 // The clock advances independently of the sleeper. A lost sleep or a swallowed

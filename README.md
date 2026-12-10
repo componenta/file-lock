@@ -2,11 +2,11 @@
 
 Local whole-file synchronization for PHP 8.4+. One implementation of native file locking, with explicit ownership, bounded waiting and stable lock files.
 
-**Dependency:** requires the stable Componenta Clock 2.x API (`componenta/clock:^2.0`). File Lock's own release status is independent of this dependency.
+**Dependencies:** Componenta Clock 2.x (`componenta/clock:^2.0`) and the shared Lock 1.x mode contract (`componenta/lock:^1.0`).
 
 ## Public API
 
-All types are in `Componenta\Stdlib`.
+File-specific types are in `Componenta\Stdlib`. Import the sole mode enum from `Componenta\Lock\LockMode`; the file package does not declare or alias a separate enum.
 
 | Type | Contract |
 | --- | --- |
@@ -44,9 +44,9 @@ The exceptions in `Componenta\Stdlib\Exception` implement `FileLockExceptionInte
 
 ## Development
 
-Run `composer install` and `composer check` (portable contract runner and maximum-level PHPStan). `composer test:pest` runs the same cases through Pest; `composer coverage` additionally reports parent-process coverage when a coverage driver is enabled. `composer coverage:processes` (Python 3 and Xdebug on Linux) merges actual child-process line hits into the executable-line set from Pest's Clover report. Workers terminated by a signal cannot flush their coverage. CI targets PHP 8.4 and 8.5 on Linux and Windows; Pest and coverage are exercised on Linux to avoid silent empty-suite discovery on Windows. The same contract cases can run without Composer: set `COMPONENTA_CLOCK_SRC` to the actual Clock 2.x checkout's `src` directory and run `php tests/run.php`. Multiprocess cases need `proc_open` and a local filesystem supporting `flock()`.
+Run `composer install` and `composer check` (portable contract runner and maximum-level PHPStan). `composer test:pest` runs the same cases through Pest; `composer coverage` additionally reports parent-process coverage when a coverage driver is enabled. `composer coverage:processes` (Python 3 and Xdebug on Linux) merges actual child-process line hits into the executable-line set from Pest's Clover report. Workers terminated by a signal cannot flush their coverage. CI targets PHP 8.4 and 8.5 on Linux and Windows; Pest and coverage are exercised on Linux to avoid silent empty-suite discovery on Windows. The same contract cases can run without Composer: set `COMPONENTA_CLOCK_SRC` and `COMPONENTA_LOCK_SRC` to the actual Clock 2.x and Lock 1.x source directories and run `php tests/run.php`. Multiprocess cases need `proc_open` and a local filesystem supporting `flock()`.
 
-Run `composer mutation` on Linux with Python 3 and Xdebug. Infection enumerates the default-profile AST mutants across the entire source tree, including uncovered lines. Each mutant is physically installed in an isolated copy of the package before the real contract suite runs, so child processes test the mutant rather than the original. The report in `.mutation/results.json` distinguishes failed assertions, survivors, timeouts, invalid mutations and unexpected process errors. Only failed contract checks count as kills in the strict score; no blanket exclusions or automatic timeout credit. CI also runs the exact Linux non-killed mutations on Windows, checking identical source, test and Clock dependency manifests. The cross-platform report uses the same denominator, credits a mutation only once when detected on either platform, and keeps Linux and Windows counts separate.
+Run `composer mutation` on Linux with Python 3 and Xdebug. Infection enumerates the default-profile AST mutants across the entire source tree, including uncovered lines. Each mutant is physically installed in an isolated copy of the package before the real contract suite runs, so child processes test the mutant rather than the original. The report in `.mutation/results.json` distinguishes failed assertions, survivors, timeouts, invalid mutations and unexpected process errors. Only failed contract checks count as kills in the strict score; no blanket exclusions or automatic timeout credit. CI also runs the exact Linux non-killed mutations on Windows, checking identical source, test, Clock and Lock dependency manifests. The cross-platform report uses the same denominator, credits a mutation only once when detected on either platform, and keeps Linux and Windows counts separate.
 
 CI enforces a minimum of 90% for merged process line coverage and the strict cross-platform mutation score, using exact counts rather than rounded percentages. The complete denominator remains intact. See the [2026-11-30 mutation audit](docs/mutation-audit-2026-11-30.md) for the residual-mutation review.
 

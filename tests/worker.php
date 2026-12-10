@@ -11,7 +11,7 @@ use Componenta\Clock\Deadline;
 use Componenta\Stdlib\Exception\FileLockFailureException;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileLockSet;
-use Componenta\Stdlib\LockMode;
+use Componenta\Lock\LockMode;
 
 try {
     switch ($argv[1] ?? '') {
