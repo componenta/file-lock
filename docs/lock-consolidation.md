@@ -16,3 +16,7 @@ The shared key validator is now owned by the core Lock library. FileLockManager 
 ## Lock / Clock integration
 
 The new core `bc2a5a90995fcc4bd04f8ad759f7697c7d15fa8e` and Clock `b0ca06ebc4af660e70e533ab1a8528a4d7e50cb9` are pinned in every Linux/Windows contract and mutation job, using provisional Lock 2.0 and Clock 2.1 metadata. The existing actual-file waiting test uses ManualMonotonicClock and the shared SleeperInterface while releasing the real first owner; it retains the exact 2 ms acquisition observation, shared mode and conditional ownership checks. No File Lock production source is changed in this slice. Both dependency trees participate in the existing physical mutation source manifests. No release authorized.
+
+## Shared Clock fixture alignment
+
+The candidate contract and mutation matrices pin Clock `728700c39c9524abb3e13b954aab1b21bdd35151` instead of `b0ca06ebc4af660e70e533ab1a8528a4d7e50cb9` to exercise shared raw-reading validation and the integer fast path. The exact-source guards include MonotonicReading and MonotonicClock. The Lock core source and physical mutation checks are unchanged. Historical results remain attached to their original revisions. Acceptance requires a successful new CI run; no release is authorized.
