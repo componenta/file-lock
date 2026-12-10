@@ -8,6 +8,7 @@ use Componenta\Stdlib\Internal\FileLockHandle;
 use Componenta\Lock\IndeterminateLockException;
 use Componenta\Lock\LockException;
 use Componenta\Lock\LockInterface;
+use Componenta\Lock\LockKey;
 use Componenta\Lock\LockManagerInterface;
 use Componenta\Lock\LockMode;
 use Componenta\Stdlib\Exception\FileLockCleanupException;
@@ -40,9 +41,7 @@ final readonly class FileLockManager implements LockManagerInterface
 
     public function tryAcquire(string $key, LockMode $mode = LockMode::Exclusive): ?LockInterface
     {
-        if ($key === '' || strlen($key) > 512 || preg_match('/[\x00-\x1f\x7f]/', $key) === 1) {
-            throw new InvalidArgumentException('Lock key must contain 1–512 bytes without ASCII control characters.');
-        }
+        LockKey::validate($key);
         try {
             $pid = getmypid();
             if ($pid === false) {

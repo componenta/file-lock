@@ -14,14 +14,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/lock
+          ref: f92456018d12ca9cb98e9e568e7b68e78d93d7d0
+          path: .integration-lock
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           extensions: mbstring
           tools: composer:v2
           coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.php == '8.4' && 'xdebug' || 'none' }}
-      - run: composer validate --strict
-      - run: composer install --no-interaction --prefer-dist
+      - name: Install exact unreleased Lock core in an isolated CI checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C .integration-lock rev-parse HEAD)" = "f92456018d12ca9cb98e9e568e7b68e78d93d7d0"
+          composer validate --strict
+          composer config --json repositories.unified-lock '{"type":"path","url":".integration-lock","options":{"symlink":false,"versions":{"componenta/lock":"1.1.0"}}}'
+          composer install --no-interaction --prefer-dist
+          cmp .integration-lock/src/LockKey.php vendor/componenta/lock/src/LockKey.php
+          cmp .integration-lock/src/MemoryLockManager.php vendor/componenta/lock/src/MemoryLockManager.php
       - run: composer check
       - run: composer coverage:processes
         if: runner.os == 'Linux' && matrix.php == '8.4'
