@@ -6,6 +6,11 @@ namespace Componenta\Stdlib\Internal;
 
 use Componenta\Stdlib\Exception\FileLockFailureException;
 
+use function dirname;
+use function rtrim;
+use function str_contains;
+use function str_ends_with;
+
 /** @internal A stable, owned file descriptor; its directory entry is never removed. */
 final class LocalLockFile
 {

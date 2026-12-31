@@ -14,6 +14,8 @@ use Componenta\Stdlib\Internal\FileLockCleanup;
 use Componenta\Stdlib\Internal\FileLockNative;
 use Componenta\Stdlib\Internal\LocalLockFile;
 
+use function max;
+
 /**
  * An acquired lock, released explicitly or best-effort on destruction.
  * A resource supplied by the caller is borrowed, not closed.

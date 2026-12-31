@@ -15,6 +15,9 @@ use Componenta\Stdlib\Exception\FileLockCleanupException;
 use InvalidArgumentException;
 use Throwable;
 
+use function rtrim;
+use function str_contains;
+
 /** Keyed advisory file locks in a stable, trusted, application-private directory. */
 final readonly class FileLockManager implements LockManagerInterface
 {

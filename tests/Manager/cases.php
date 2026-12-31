@@ -119,6 +119,10 @@ return [
         managerChild($directory, 'worker.php', [$directory, 'key', 'exclusive'], "acquired\n");
         $same(true, $manager->tryAcquire('key')->release());
     },
+    'directory and process failures preserve the cause before acquiring a lock' => static function (Closure $same, string $directory): void {
+        managerChild($directory, 'fault-worker.php', [$directory, 'directory'], 'directory failure');
+        managerChild($directory, 'fault-worker.php', [$directory, 'pid'], 'process failure');
+    },
     'native acquisition failure and unconfirmed release are not false contention or loss' => static function (Closure $same, string $directory): void {
         managerChild($directory, 'fault-worker.php', [$directory, 'acquire'], "acquisition failure");
         managerChild($directory, 'fault-worker.php', [$directory, 'release'], "indeterminate release");

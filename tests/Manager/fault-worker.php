@@ -23,6 +23,21 @@ namespace Componenta\Stdlib\Internal {
     }
 }
 
+namespace Componenta\Stdlib {
+    if ($argv[2] === 'directory') {
+        function realpath(string $path): never
+        {
+            throw new \RuntimeException('Directory lookup failed.');
+        }
+    }
+    if ($argv[2] === 'pid') {
+        function getmypid(): false
+        {
+            return false;
+        }
+    }
+}
+
 namespace {
     use Componenta\Stdlib\FileLockManager;
     use Componenta\Lock\IndeterminateLockException;
@@ -34,7 +49,32 @@ namespace {
     if (getenv('COMPONENTA_FILE_LOCK_COVERAGE_DIR') !== false) {
         require dirname(__DIR__) . '/Support/CollectCoverage.php';
     }
+    if ($argv[2] === 'directory') {
+        try {
+            new FileLockManager($argv[1]);
+        } catch (LockException $error) {
+            if ($error::class !== LockException::class || $error->getPrevious()?->getMessage() !== 'Directory lookup failed.') {
+                throw new RuntimeException('Lost directory lookup failure.', previous: $error);
+            }
+            echo 'directory failure';
+            exit(0);
+        }
+        throw new RuntimeException('Unexpected success resolving the directory.');
+    }
     $manager = new FileLockManager($argv[1]);
+    if ($argv[2] === 'pid') {
+        try {
+            $manager->tryAcquire('fault');
+        } catch (LockException $error) {
+            if ($error::class !== LockException::class || !$error->getPrevious() instanceof LockException
+                || $error->getPrevious()->getMessage() !== 'Cannot identify the current process.') {
+                throw new RuntimeException('Lost process lookup failure.', previous: $error);
+            }
+            echo 'process failure';
+            exit(0);
+        }
+        throw new RuntimeException('Unexpected acquisition without a process ID.');
+    }
     if ($argv[2] === 'acquire') {
         $GLOBALS['failAcquire'] = true;
         try {

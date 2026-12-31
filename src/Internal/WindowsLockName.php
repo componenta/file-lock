@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib\Internal;
 
+use function preg_match;
+use function rtrim;
+use function str_replace;
+use function str_starts_with;
+
 /** @internal Windows basename policy, independent of the host filesystem. */
 final class WindowsLockName
 {
